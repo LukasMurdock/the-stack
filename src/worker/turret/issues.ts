@@ -1,7 +1,14 @@
-import { and, eq, isNull, lt, ne, or, sql, type SQL } from "drizzle-orm";
+import type { TurretIssuePatch } from "../../contracts/turret";
+import { createFSM } from "xstate/fsm";
+import { and, eq, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import { batchSql } from "../../bindings/d1/sql-batch";
 import type { TurretDb } from "../../bindings/d1/turret/db";
-import type { TurretIssueActivityKind } from "../../contracts/turret";
+import { turretIssueStatusSchema } from "../../contracts/turret";
+import type {
+	TurretIssueActivityKind,
+	TurretIssueStatus,
+} from "../../contracts/turret";
 import {
 	turretIssueFeedback,
 	turretIssueState,
@@ -9,6 +16,76 @@ import {
 	turretSessions,
 	turretUserFeedback,
 } from "../../bindings/d1/turret/schema";
+
+export type IssueEvent =
+	| { type: "reopen" }
+	| { type: "ignore" }
+	| { type: "resolve" }
+	| { type: "regression" };
+
+export const issueLifecycle = createFSM<
+	Record<string, never>,
+	IssueEvent,
+	Record<TurretIssueStatus, never>
+>({
+	initial: "open",
+	states: {
+		open: {
+			on: {
+				reopen: { target: "open" },
+				ignore: { target: "ignored" },
+				resolve: { target: "resolved" },
+			},
+		},
+		ignored: {
+			on: {
+				reopen: { target: "open" },
+				ignore: { target: "ignored" },
+				resolve: { target: "resolved" },
+			},
+		},
+		resolved: {
+			on: {
+				reopen: { target: "open" },
+				ignore: { target: "ignored" },
+				resolve: { target: "resolved" },
+				regression: { target: "open" },
+			},
+		},
+	},
+});
+
+const statusEventMap: Record<
+	TurretIssueStatus,
+	Exclude<IssueEvent["type"], "regression">
+> = {
+	open: "reopen",
+	ignored: "ignore",
+	resolved: "resolve",
+};
+
+export function issueEventForStatus(status: TurretIssueStatus): IssueEvent {
+	return { type: statusEventMap[status] };
+}
+
+function afterEvent(status: TurretIssueStatus, event: IssueEvent) {
+	return issueLifecycle.transition(
+		{ ...issueLifecycle.initialState, value: status },
+		event
+	)[0].value;
+}
+
+// Select the source states in SQL so the machine decides against the row
+// being written, including when a staff update races new evidence.
+export function issueSourcesFor(target: TurretIssueStatus, event: IssueEvent) {
+	return turretIssueStatusSchema.options.filter(
+		(state) => afterEvent(state, event) === target
+	);
+}
+const regressionTarget = "open";
+const regressionSources = issueSourcesFor(regressionTarget, {
+	type: "regression",
+}).filter((state) => state !== regressionTarget);
 
 // The deployment that served a replay session, for evidence captured in it.
 export function sessionDeployment(sessionId: string) {
@@ -41,11 +118,15 @@ export function reopenResolvedIssue(
 ) {
 	return db
 		.update(turretIssueState)
-		.set({ status: "open", regressedAt: ts, updatedAt: new Date(now) })
+		.set({
+			status: regressionTarget,
+			regressedAt: ts,
+			updatedAt: new Date(now),
+		})
 		.where(
 			and(
 				eq(turretIssueState.fingerprint, fingerprint),
-				eq(turretIssueState.status, "resolved"),
+				inArray(turretIssueState.status, regressionSources),
 				lt(turretIssueState.resolvedAt, ts),
 				or(
 					isNull(turretIssueState.resolvedInVersionId),
@@ -144,4 +225,106 @@ export function issueActivity(input: {
 			${JSON.stringify(input.detail)}, ${input.now}
 		WHERE ${issueHasEvidence(input.fingerprint)} AND ${input.when ?? sql`1`}
 	`;
+}
+
+export async function patchIssue(
+	db: TurretDb,
+	fingerprint: string,
+	body: TurretIssuePatch,
+	actorId: string,
+	deployment: string | null,
+	now: number
+) {
+	const status = body.status ?? issueLifecycle.initialState.value;
+	const resolvedInVersionId =
+		status === "resolved" && body.resolveIn === "next_deployment"
+			? deployment
+			: null;
+	const stored = (column: string) =>
+		sql`(SELECT ${sql.raw(column)} FROM turret_issue_state WHERE fingerprint = ${fingerprint})`;
+	const allowed =
+		body.status === undefined
+			? sql`1`
+			: inArray(
+					sql`COALESCE(${stored("status")}, ${issueLifecycle.initialState.value})`,
+					issueSourcesFor(status, issueEventForStatus(status))
+				);
+	// Activity rows precede the write in one batch, so each compares its
+	// new value with the stored one and records only real changes.
+	const activity = [
+		body.status === undefined
+			? null
+			: issueActivity({
+					fingerprint,
+					actorId,
+					kind: "status",
+					detail:
+						status === "resolved"
+							? {
+									status,
+									resolveIn: body.resolveIn ?? "now",
+								}
+							: { status },
+					now,
+					when: sql`${allowed} AND (
+								${status} IS NOT COALESCE(${stored("status")}, 'open')
+								OR (${status} = 'resolved'
+									AND ${resolvedInVersionId} IS NOT ${stored("resolved_in_version_id")})
+							)`,
+				}),
+		body.priority === undefined
+			? null
+			: issueActivity({
+					fingerprint,
+					actorId,
+					kind: "priority",
+					detail: { priority: body.priority },
+					now,
+					when: sql`${allowed} AND ${body.priority} IS NOT COALESCE(${stored("priority")}, 'medium')`,
+				}),
+		body.assigneeId === undefined
+			? null
+			: issueActivity({
+					fingerprint,
+					actorId,
+					kind: "assignee",
+					detail: { assigneeId: body.assigneeId },
+					now,
+					when: sql`${allowed} AND ${body.assigneeId} IS NOT ${stored("assignee_id")}`,
+				}),
+	].filter((statement) => statement !== null);
+	// Existence and patch semantics belong to the write statement. Omitted
+	// fields retain their current stored value, including concurrent edits.
+	// A status change records when resolution began and clears any
+	// regression marker; repeating the current status changes neither.
+	// Resolving always sets which deployment's occurrences are expected,
+	// so resolving again can switch between "now" and "next deployment".
+	const setStatus = body.status !== undefined ? 1 : 0;
+	const statusChanged = sql`${setStatus} AND excluded.status != turret_issue_state.status`;
+	const results = await batchSql(db.$client, [
+		...activity,
+		sql`
+				INSERT INTO turret_issue_state (fingerprint, status, title, priority, assignee_id, resolved_at, resolved_in_version_id, regressed_at, created_at, updated_at)
+				SELECT ${fingerprint}, ${status}, ${body.title ?? null}, ${body.priority ?? "medium"},
+					${body.assigneeId ?? null},
+					${status === "resolved" ? now : null},
+					${resolvedInVersionId},
+					NULL, ${now}, ${now}
+				WHERE ${issueHasEvidence(fingerprint)} AND ${allowed}
+				ON CONFLICT(fingerprint) DO UPDATE SET
+					resolved_at = CASE WHEN ${statusChanged} THEN excluded.resolved_at ELSE turret_issue_state.resolved_at END,
+					resolved_in_version_id = CASE
+						WHEN ${setStatus && status === "resolved" ? 1 : 0} THEN excluded.resolved_in_version_id
+						WHEN ${statusChanged} THEN NULL
+						ELSE turret_issue_state.resolved_in_version_id
+					END,
+					regressed_at = CASE WHEN ${statusChanged} THEN NULL ELSE turret_issue_state.regressed_at END,
+					status = CASE WHEN ${setStatus} THEN excluded.status ELSE turret_issue_state.status END,
+					title = CASE WHEN ${body.title !== undefined ? 1 : 0} THEN excluded.title ELSE turret_issue_state.title END,
+					priority = CASE WHEN ${body.priority !== undefined ? 1 : 0} THEN excluded.priority ELSE turret_issue_state.priority END,
+					assignee_id = CASE WHEN ${body.assigneeId !== undefined ? 1 : 0} THEN excluded.assignee_id ELSE turret_issue_state.assignee_id END,
+					updated_at = excluded.updated_at
+			`,
+	]);
+	return (results.at(-1)?.meta.changes ?? 0) > 0;
 }

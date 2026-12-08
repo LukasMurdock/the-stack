@@ -23,18 +23,17 @@ import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
 import {
 	TURRET_ESCALATION_FACTOR,
 	TURRET_ESCALATION_MIN_OCCURRENCES,
+	turretIssuePatchSchema,
 	turretIssuePrioritySchema,
-	turretIssueResolveInSchema,
 	turretIssueSortSchema,
 	turretIssueStatusSchema,
 	turretIssueViewSchema,
 	turretRequestBreadcrumbSchema,
 	turretRequestSpanSchema,
 } from "../../../contracts/turret";
-import { issueActivity, issueHasEvidence } from "../../turret/issues";
+import { issueHasEvidence, patchIssue } from "../../turret/issues";
 import { buildInvestigationExport } from "../../turret/investigation-export";
 import { turretInvestigationExportSchema } from "../../../contracts/turret-investigation-export";
-import { batchSql } from "../../../bindings/d1/sql-batch";
 import { makeCoreDb } from "../../../bindings/d1/core/db";
 import { isAdminRole } from "../../../features/auth/policy";
 import {
@@ -1054,36 +1053,9 @@ export const routes = internalTurretIssuesApp
 					required: true,
 					content: {
 						"application/json": {
-							schema: z
-								.object({
-									status: IssueStatusSchema.optional(),
-									// Applies when resolving; defaults to "now".
-									resolveIn:
-										turretIssueResolveInSchema.optional(),
-									priority:
-										turretIssuePrioritySchema.optional(),
-									// An administrator's user ID, or null to unassign.
-									assigneeId: z
-										.string()
-										.min(1)
-										.nullable()
-										.optional(),
-									title: z
-										.string()
-										.max(2000)
-										.nullable()
-										.optional(),
-								})
-								.refine(
-									(body) =>
-										body.resolveIn === undefined ||
-										body.status === "resolved",
-									{
-										path: ["resolveIn"],
-										error: "Choose when the fix applies only when resolving.",
-									}
-								)
-								.openapi("TurretIssueUpdate"),
+							schema: turretIssuePatchSchema.meta({
+								id: "TurretIssueUpdate",
+							}),
 						},
 					},
 				},
@@ -1115,7 +1087,6 @@ export const routes = internalTurretIssuesApp
 
 			const now = Date.now();
 			const actorId = c.get("turretAdminId");
-			const status = body.status ?? "open";
 			const deployment = currentDeploymentId(env);
 			if (body.resolveIn === "next_deployment" && !deployment)
 				throw new ProductError(
@@ -1132,90 +1103,15 @@ export const routes = internalTurretIssuesApp
 					"Assign issues to an administrator.",
 					{ assigneeId: "Choose an administrator." }
 				);
-			const resolvedInVersionId =
-				status === "resolved" && body.resolveIn === "next_deployment"
-					? deployment
-					: null;
-			const stored = (column: string) =>
-				sql`(SELECT ${sql.raw(column)} FROM turret_issue_state WHERE fingerprint = ${fingerprint})`;
-			// Activity rows precede the write in one batch, so each compares its
-			// new value with the stored one and records only real changes.
-			const activity = [
-				body.status === undefined
-					? null
-					: issueActivity({
-							fingerprint,
-							actorId,
-							kind: "status",
-							detail: {
-								status,
-								...(status === "resolved"
-									? { resolveIn: body.resolveIn ?? "now" }
-									: {}),
-							},
-							now,
-							when: sql`(
-								${status} IS NOT COALESCE(${stored("status")}, 'open')
-								OR (${status} = 'resolved'
-									AND ${resolvedInVersionId} IS NOT ${stored("resolved_in_version_id")})
-							)`,
-						}),
-				body.priority === undefined
-					? null
-					: issueActivity({
-							fingerprint,
-							actorId,
-							kind: "priority",
-							detail: { priority: body.priority },
-							now,
-							when: sql`${body.priority} IS NOT COALESCE(${stored("priority")}, 'medium')`,
-						}),
-				body.assigneeId === undefined
-					? null
-					: issueActivity({
-							fingerprint,
-							actorId,
-							kind: "assignee",
-							detail: { assigneeId: body.assigneeId },
-							now,
-							when: sql`${body.assigneeId} IS NOT ${stored("assignee_id")}`,
-						}),
-			].filter((statement) => statement !== null);
-			// Existence and patch semantics belong to the write statement. Omitted
-			// fields retain their current stored value, including concurrent edits.
-			// A status change records when resolution began and clears any
-			// regression marker; repeating the current status changes neither.
-			// Resolving always sets which deployment's occurrences are expected,
-			// so resolving again can switch between "now" and "next deployment".
-			const setStatus = body.status !== undefined ? 1 : 0;
-			const statusChanged = sql`${setStatus} AND excluded.status != turret_issue_state.status`;
-			const results = await batchSql(env.TURRET_DB, [
-				...activity,
-				sql`
-				INSERT INTO turret_issue_state (fingerprint, status, title, priority, assignee_id, resolved_at, resolved_in_version_id, regressed_at, created_at, updated_at)
-				SELECT ${fingerprint}, ${status}, ${body.title ?? null}, ${body.priority ?? "medium"},
-					${body.assigneeId ?? null},
-					${status === "resolved" ? now : null},
-					${resolvedInVersionId},
-					NULL, ${now}, ${now}
-				WHERE ${issueHasEvidence(fingerprint)}
-				ON CONFLICT(fingerprint) DO UPDATE SET
-					resolved_at = CASE WHEN ${statusChanged} THEN excluded.resolved_at ELSE turret_issue_state.resolved_at END,
-					resolved_in_version_id = CASE
-						WHEN ${setStatus && status === "resolved" ? 1 : 0} THEN excluded.resolved_in_version_id
-						WHEN ${statusChanged} THEN NULL
-						ELSE turret_issue_state.resolved_in_version_id
-					END,
-					regressed_at = CASE WHEN ${statusChanged} THEN NULL ELSE turret_issue_state.regressed_at END,
-					status = CASE WHEN ${setStatus} THEN excluded.status ELSE turret_issue_state.status END,
-					title = CASE WHEN ${body.title !== undefined ? 1 : 0} THEN excluded.title ELSE turret_issue_state.title END,
-					priority = CASE WHEN ${body.priority !== undefined ? 1 : 0} THEN excluded.priority ELSE turret_issue_state.priority END,
-					assignee_id = CASE WHEN ${body.assigneeId !== undefined ? 1 : 0} THEN excluded.assignee_id ELSE turret_issue_state.assignee_id END,
-					updated_at = excluded.updated_at
-			`,
-			]);
-			if ((results.at(-1)?.meta.changes ?? 0) === 0)
-				return c.json({ error: "Not Found" }, 404);
+			const updated = await patchIssue(
+				makeTurretDb(env.TURRET_DB),
+				fingerprint,
+				body,
+				actorId,
+				deployment,
+				now
+			);
+			if (!updated) return c.json({ error: "Not Found" }, 404);
 			const issue = await readIssue(env.TURRET_DB, fingerprint, now);
 			if (!issue) return c.json({ error: "Not Found" }, 404);
 

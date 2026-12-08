@@ -30,6 +30,24 @@ const turretIssuePrioritySchema = z.enum(["high", "medium", "low"]);
 // "next_deployment" expects occurrences from the current deployment until the
 // fix ships; only occurrences from other deployments reopen the issue.
 const turretIssueResolveInSchema = z.enum(["now", "next_deployment"]);
+export const turretIssuePatchSchema = z
+	.object({
+		status: turretIssueStatusSchema.optional(),
+		// Applies when resolving; defaults to "now".
+		resolveIn: turretIssueResolveInSchema.optional(),
+		priority: turretIssuePrioritySchema.optional(),
+		// An administrator's user ID, or null to unassign.
+		assigneeId: z.string().min(1).nullable().optional(),
+		title: z.string().max(2000).nullable().optional(),
+	})
+	.refine(
+		(body) => body.resolveIn === undefined || body.status === "resolved",
+		{
+			path: ["resolveIn"],
+			error: "Choose when the fix applies only when resolving.",
+		}
+	);
+export type TurretIssuePatch = z.infer<typeof turretIssuePatchSchema>;
 // An escalating issue at least doubled versus the preceding window of equal
 // length, with enough occurrences that the change is not noise.
 const TURRET_ESCALATION_FACTOR = 2;
