@@ -1,0 +1,71 @@
+{
+	"schemaVersion": 2,
+	"tool": {
+		"name": "proof",
+		"version": "2.0.0"
+	},
+	"commit": "ddaf11d480d1d12a7231ac5a971eb155b3d9c3ff",
+	"tree": "697857ce0001b3c09b2126fe89929f6553d7bb83",
+	"result": "failed",
+	"startedAt": "2026-12-08T18:42:51.064Z",
+	"finishedAt": "2026-12-08T18:46:18.731Z",
+	"durationMs": 207667,
+	"environment": {
+		"node": "v26.12.1",
+		"pnpm": "11.22.0",
+		"platform": "darwin",
+		"arch": "arm64"
+	},
+	"reviews": [],
+	"steps": [
+		{
+			"name": "install",
+			"command": [
+				"pnpm",
+				"install",
+				"--frozen-lockfile"
+			],
+			"status": "passed",
+			"exitCode": 0,
+			"durationMs": 8014,
+			"logPath": ".proof/ddaf11d480d1d12a7231ac5a971eb155b3d9c3ff/install.log",
+			"logTail": "✓ Lockfile passes supply-chain policies (verified 2m ago)\nLockfile is up to date, resolution step is skipped\nProgress: resolved 1, reused 0, downloaded 0, added 0\nPackages: +793\n++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++\nPackages are cloned from the content-addressable store to the virtual store.\n  Content-addressable store is at: /Users/lukasmurdock/.local/share/pnpm/store/v11\n  Virtual store is at:             node_modules/.pnpm\nProgress: resolved 793, reused 793, downloaded 0, added 45\nProgress: resolved 793, reused 793, downloaded 0, added 189\nProgress: resolved 793, reused 793, downloaded 0, added 589\nProgress: resolved 793, reused 793, downloaded 0, added 793, done\n.../node_modules/workerd postinstall$ node install.js\n.../node_modules/workerd postinstall$ node install.js\n.../node_modules/workerd postinstall: Done\n.../node_modules/workerd postinstall: Done\n\ndependencies:\n+ @astrojs/cloudflare 14.4.2\n+ @astrojs/react 7.1.1\n+ @base-ui/react 1.9.0\n+ @fontsource-variable/inter 5.3.0\n+ @hono/zod-openapi 1.6.3\n+ @rrweb/rrweb-plugin-console-record 2.2.0\n+ @rrweb/types 2.2.0\n+ @scalar/hono-api-reference 0.12.14\n+ @tailwindcss/vite 4.3.3\n+ @tanstack/react-query 5.105.0\n+ @tanstack/react-router 1.170.45\n+ @tanstack/react-table 9.3.1\n+ astro 7.4.2\n+ better-auth 1.7.16\n+ class-variance-authority 0.7.1\n+ clsx 2.1.1\n+ cmdk 1.1.1\n+ date-fns 4.4.0\n+ dotenv 18.0.9\n+ drizzle-orm 0.45.4\n+ evlog 2.34.0\n+ hono 4.13.14\n+ lucide-react 1.61.0\n+ react 19.3.1\n+ react-day-picker 10.0.2\n+ react-dom 19.3.1\n+ react-email 6.11.3\n+ react-resizable-panels 4.15.0\n+ recharts 3.10.1\n+ resend 6.34.1\n+ rrweb 2.2.0\n+ rrweb-player 2.2.0\n+ tailwind-merge 3.7.0\n+ tailwindcss 4.3.3\n+ vaul 1.1.2\n+ xstate 6.0.0-beta.11\n+ zod 4.6.7\n\ndevDependencies:\n+ @cloudflare/vite-plugin 1.65.0\n+ @oxlint/plugins 1.89.0\n+ @playwright/test 1.64.1\n+ @tanstack/eslint-plugin-query 5.105.0\n+ @tanstack/eslint-plugin-router 1.162.0\n+ @tanstack/react-query-devtools 5.105.0\n+ @tanstack/react-router-devtools 1.167.2\n+ @tanstack/router-plugin 1.168.47\n+ @types/better-sqlite3 9.6.0\n+ @types/jsdom 30.0.0\n+ @types/node 24.19.2\n+ @types/react 19.3.0\n+ @types/react-dom 19.3.0\n+ @typescript/native <- typescript 7.0.2\n+ @xstate/test 2.0.0-beta.6\n+ better-sqlite3 13.0.3\n+ drizzle-kit 0.31.11\n+ eslint 10.13.0\n+ eslint-plugin-drizzle 0.2.3\n+ eslint-plugin-react-hooks 7.1.1\n+ eslint-plugin-react-refresh 0.5.7\n+ fast-check 4.11.0\n+ husky 9.1.7\n+ jsdom 30.1.3\n+ lint-staged 17.6.0\n+ oxc-transform-react 0.155.0\n+ oxfmt 0.74.0\n+ oxlint 1.89.0\n+ oxlint-tsgolint 7.0.2005\n+ tsx 4.23.15\n+ tw-animate-css 1.4.0\n+ typescript <- @typescript/typescript6 6.0.2\n+ vite 8.3.5\n+ void 1.2.1\n+ wrangler 4.153.0\n\n. prepare$ husky\n. prepare: Done\nDone in 7.9s using pnpm v11.22.0\n"
+		},
+		{
+			"name": "verify",
+			"command": [
+				"pnpm",
+				"verify"
+			],
+			"status": "failed",
+			"exitCode": 1,
+			"durationMs": 191985,
+			"logPath": ".proof/ddaf11d480d1d12a7231ac5a971eb155b3d9c3ff/verify.log",
+			"logTail": "a package by name, whatever the chunk hashes (35.212375ms)\n✔ refuses unvalidated versions and changed bundles with the fix (99.509041ms)\n✔ bounds the chunk scan (2789.454125ms)\n✔ the installed Void is validated and exposes every internal (2742.656916ms)\n✔ the installed Void exposes every deploy-artifact internal (7312.419875ms)\n✔ normalizing restores build-output keys and keeps IDs and provenance (2.98975ms)\n✔ lock files are parsed at the boundary (12.17375ms)\n✔ Void's next materialization uses the previous build's output until the lock is normalized (10421.552917ms)\n✔ without a lock there is nothing to normalize (5.584125ms)\n✔ generated worker types never include secrets from a local .env (157.629167ms)\n✔ the typegen env file stays empty of variables (10.798833ms)\nℹ tests 125\nℹ suites 0\nℹ pass 123\nℹ fail 2\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 125292.094667\n\n✖ failing tests:\n\ntest at tests/tooling/agent-eyes.test.ts:1:5860\n✖ pnpm shot writes signed-in PNGs and warns about console errors and failed requests (2537.745334ms)\n  AssertionError [ERR_ASSERTION]: \n  browserType.launch: Executable doesn't exist at /Users/lukasmurdock/Library/Caches/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-mac-arm64/chrome-headless-shell\n  ╔════════════════════════════════════════════════════════════╗\n  ║ Looks like Playwright was just installed or updated.       ║\n  ║ Please run the following command to download new browsers: ║\n  ║                                                            ║\n  ║     pnpm exec playwright install                           ║\n  ║                                                            ║\n  ║ <3 Playwright Team                                         ║\n  ╚════════════════════════════════════════════════════════════╝\n      at shootAll (/private/var/folders/t4/2lpg_z3d2msdhcz0tll2z1p40000gn/T/proof-nK87bj/scripts/shot.ts:218:33)\n      at /private/var/folders/t4/2lpg_z3d2msdhcz0tll2z1p40000gn/T/proof-nK87bj/scripts/shot.ts:198:10\n      at async Object.shoot (/private/var/folders/t4/2lpg_z3d2msdhcz0tll2z1p40000gn/T/proof-nK87bj/scripts/shot.ts:190:18)\n      at async runCli (/private/var/folders/t4/2lpg_z3d2msdhcz0tll2z1p40000gn/T/proof-nK87bj/scripts/lib/cli.ts:107:3)\n      at async file:///private/var/folders/t4/2lpg_z3d2msdhcz0tll2z1p40000gn/T/proof-nK87bj/scripts/shot.ts:397:2\n  \n  \n  1 !== 0\n  \n      at TestContext.<anonymous> (/private/var/folders/t4/2lpg_z3d2msdhcz0tll2z1p40000gn/T/proof-nK87bj/tests/tooling/agent-eyes.test.ts:236:9)\n      at async Test.run (node:internal/test_runner/test:1409:7)\n      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {\n    generatedMessage: false,\n    code: 'ERR_ASSERTION',\n    actual: 1,\n    expected: 0,\n    operator: 'strictEqual',\n    diff: 'simple'\n  }\n\ntest at tests/tooling/agent-eyes.test.ts:1:6838\n✖ pnpm shot fails for pages that did not load or threw, and points stray paths at /app (2332.626333ms)\n  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /error: page answered HTTP 404 \\(app pages are under \\/app/. Input:\n  \n  ''\n  \n      at TestContext.<anonymous> (/private/var/folders/t4/2lpg_z3d2msdhcz0tll2z1p40000gn/T/proof-nK87bj/tests/tooling/agent-eyes.test.ts:270:9)\n      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n      at async Test.run (node:internal/test_runner/test:1409:7)\n      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {\n    generatedMessage: true,\n    code: 'ERR_ASSERTION',\n    actual: '',\n    expected: /error: page answered HTTP 404 \\(app pages are under \\/app/,\n    operator: 'match',\n    diff: 'simple'\n  }\n[ELIFECYCLE] Command failed with exit code 1.\n[ELIFECYCLE] Command failed with exit code 1.\n"
+		},
+		{
+			"name": "deploy",
+			"command": [
+				"pnpm",
+				"check:deploy"
+			],
+			"status": "not_run",
+			"exitCode": null,
+			"durationMs": 0,
+			"logPath": null,
+			"logTail": ""
+		},
+		{
+			"name": "e2e",
+			"command": [
+				"pnpm",
+				"test:e2e"
+			],
+			"status": "not_run",
+			"exitCode": null,
+			"durationMs": 0,
+			"logPath": null,
+			"logTail": ""
+		}
+	]
+}
