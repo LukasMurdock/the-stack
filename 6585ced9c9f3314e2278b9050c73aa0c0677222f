@@ -1,0 +1,71 @@
+{
+	"schemaVersion": 2,
+	"tool": {
+		"name": "proof",
+		"version": "2.0.0"
+	},
+	"commit": "6585ced9c9f3314e2278b9050c73aa0c0677222f",
+	"tree": "704870e3664d7459b1c1b769261d1afa39653aba",
+	"result": "failed",
+	"startedAt": "2026-12-14T06:17:10.099Z",
+	"finishedAt": "2026-12-14T06:17:39.644Z",
+	"durationMs": 29544,
+	"environment": {
+		"node": "v26.12.1",
+		"pnpm": "11.22.0",
+		"platform": "darwin",
+		"arch": "arm64"
+	},
+	"reviews": [],
+	"steps": [
+		{
+			"name": "install",
+			"command": [
+				"pnpm",
+				"install",
+				"--frozen-lockfile"
+			],
+			"status": "passed",
+			"exitCode": 0,
+			"durationMs": 11973,
+			"logPath": ".proof/6585ced9c9f3314e2278b9050c73aa0c0677222f/install.log",
+			"logTail": "✓ Lockfile passes supply-chain policies (verified 29m ago)\nLockfile is up to date, resolution step is skipped\nProgress: resolved 1, reused 0, downloaded 0, added 0\nPackages: +806\n++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++\nPackages are cloned from the content-addressable store to the virtual store.\n  Content-addressable store is at: /Users/lukasmurdock/.local/share/pnpm/store/v11\n  Virtual store is at:             node_modules/.pnpm\nProgress: resolved 806, reused 806, downloaded 0, added 13\nProgress: resolved 806, reused 806, downloaded 0, added 83\nProgress: resolved 806, reused 806, downloaded 0, added 164\nProgress: resolved 806, reused 806, downloaded 0, added 237\nProgress: resolved 806, reused 806, downloaded 0, added 558\nProgress: resolved 806, reused 806, downloaded 0, added 805\nProgress: resolved 806, reused 806, downloaded 0, added 806, done\n\ndependencies:\n+ @astrojs/cloudflare 14.4.2\n+ @astrojs/react 7.1.1\n+ @base-ui/react 1.9.0\n+ @fontsource-variable/inter 5.3.0\n+ @hono/zod-openapi 1.6.3\n+ @rrweb/rrweb-plugin-console-record 2.2.0\n+ @rrweb/types 2.2.0\n+ @scalar/hono-api-reference 0.12.14\n+ @tailwindcss/vite 4.3.3\n+ @tanstack/react-query 5.105.0\n+ @tanstack/react-router 1.170.45\n+ @tanstack/react-table 9.3.1\n+ astro 7.4.2\n+ better-auth 1.7.16\n+ class-variance-authority 0.7.1\n+ clsx 2.1.1\n+ cmdk 1.1.1\n+ date-fns 4.4.0\n+ dotenv 18.0.9\n+ drizzle-orm 0.45.4\n+ evlog 2.34.0\n+ hono 4.13.14\n+ lucide-react 1.61.0\n+ react 19.3.1\n+ react-day-picker 10.0.2\n+ react-dom 19.3.1\n+ react-email 6.11.3\n+ react-resizable-panels 4.15.0\n+ recharts 3.10.1\n+ resend 6.34.1\n+ rrweb 2.2.0\n+ rrweb-player 2.2.0\n+ tailwind-merge 3.7.0\n+ tailwindcss 4.3.3\n+ vaul 1.1.2\n+ xstate 6.0.0-beta.11\n+ zod 4.6.7\n\ndevDependencies:\n+ @cloudflare/oxlint-config 0.3.0\n+ @cloudflare/vite-plugin 1.65.0\n+ @interfere/landmines 0.4.0\n+ @oxlint/plugins 1.97.0\n+ @playwright/test 1.64.1\n+ @tamesystems/kento 0.4.0\n+ @tanstack/eslint-plugin-query 5.105.0\n+ @tanstack/eslint-plugin-router 1.162.0\n+ @tanstack/react-query-devtools 5.105.0\n+ @tanstack/react-router-devtools 1.167.2\n+ @tanstack/router-plugin 1.168.47\n+ @types/better-sqlite3 9.6.0\n+ @types/jsdom 30.0.0\n+ @types/node 24.19.2\n+ @types/react 19.3.0\n+ @types/react-dom 19.3.0\n+ @typescript/native <- typescript 7.0.2\n+ @xstate/test 2.0.0-beta.6\n+ better-sqlite3 13.0.3\n+ drizzle-kit 0.31.11\n+ eslint 10.13.0\n+ eslint-plugin-drizzle 0.2.3\n+ eslint-plugin-react-hooks 7.1.1\n+ eslint-plugin-react-refresh 0.5.7\n+ fast-check 4.11.0\n+ husky 9.1.7\n+ jsdom 30.1.3\n+ lint-staged 17.6.0\n+ oxc-transform-react 0.162.0\n+ oxfmt 0.82.0\n+ oxlint 1.97.0\n+ oxlint-tsgolint 7.0.2009\n+ tsx 4.23.15\n+ tw-animate-css 1.4.0\n+ typescript <- @typescript/typescript6 6.0.2\n+ vite 8.3.5\n+ void 1.2.1\n+ wrangler 4.153.0\n\n. prepare$ husky\n. prepare: Done\nDone in 11.8s using pnpm v11.22.0\n"
+		},
+		{
+			"name": "verify",
+			"command": [
+				"pnpm",
+				"verify"
+			],
+			"status": "failed",
+			"exitCode": 1,
+			"durationMs": 12318,
+			"logPath": ".proof/6585ced9c9f3314e2278b9050c73aa0c0677222f/verify.log",
+			"logTail": "-[src/content.config.ts:20:30]\n 19 | \n 20 | export const collections = { docs };\n    :                              ^^^^\n    `----\n  help: Assigned value has type `error`; the target has type `error`. Use a safely typed value or `unknown`, and narrow it before use.\n\n  x typescript(no-unsafe-member-access): Unsafe member access .filePath on an `error` typed value.\n    ,-[src/pages/docs/raw/[...slug].ts:17:14]\n 16 |     const entry = await getEntry(\"docs\", params.slug);\n 17 |     if (!entry?.filePath) {\n    :                 ^^^^^^^^\n 18 |         return new Response(\"Not found\", { status: 404 });\n    `----\n\n  x typescript(no-unsafe-assignment): Unsafe assignment of an any value.\n    ,-[src/middleware.ts:23:5]\n 22 |             headers: {\n 23 |                 cookie,\n    :                 ^^^^^^\n 24 |             },\n    `----\n  help: Assigned value has type `any`; the target has type `string`. Use a safely typed value or `unknown`, and narrow it before use.\n\n  x typescript(no-unsafe-member-access): Unsafe member access .filePath on an `error` typed value.\n    ,-[src/pages/docs/raw/[...slug].ts:21:24]\n 20 | \n 21 |     const key = `/${entry.filePath}`;\n    :                           ^^^^^^^^\n 22 |     const loader = rawDocs[key];\n    `----\n\n  x typescript(no-unsafe-assignment): Unsafe assignment of an error typed value.\n    ,-[src/pages/docs/raw/[...slug].ts:22:8]\n 21 |     const key = `/${entry.filePath}`;\n 22 |     const loader = rawDocs[key];\n    :           ^^^^^^^^^^^^^^^^^^^^^\n 23 |     if (!loader) {\n    `----\n  help: Assigned value has type `error`, so the target is also inferred as `error`. Use a safely typed value or `unknown`, and narrow it before use.\n\n  x typescript(no-unsafe-member-access): Unsafe member access [key] on an `error` typed value.\n    ,-[src/pages/docs/raw/[...slug].ts:22:25]\n 21 |     const key = `/${entry.filePath}`;\n 22 |     const loader = rawDocs[key];\n    :                            ^^^\n 23 |     if (!loader) {\n    `----\n\n  x typescript(no-unsafe-assignment): Unsafe assignment of an error typed value.\n    ,-[src/pages/docs/raw/[...slug].ts:27:8]\n 26 | \n 27 |     const raw = await loader();\n    :           ^^^^^^^^^^^^^^^^^^^^\n 28 | \n    `----\n  help: Assigned value has type `error`, so the target is also inferred as `error`. Use a safely typed value or `unknown`, and narrow it before use.\n\n  x typescript(no-unsafe-call): Unsafe call of a(n) `error` type typed value.\n    ,-[src/pages/docs/raw/[...slug].ts:27:20]\n 26 | \n 27 |     const raw = await loader();\n    :                       ^^^^^^\n 28 | \n    `----\n\n  x typescript(no-unsafe-argument): Unsafe argument of type error typed assigned to a parameter of type BodyInit | null | undefined.\n    ,-[src/pages/docs/raw/[...slug].ts:29:22]\n 28 | \n 29 |     return new Response(raw, {\n    :                         ^^^\n 30 |         headers: {\n    `----\n\n  x typescript(no-unsafe-member-access): Unsafe member access .locals on an `any` value.\n    ,-[src/middleware.ts:30:11]\n 29 |         );\n 30 |         context.locals.session = parsed.success ? parsed.data : null;\n    :                 ^^^^^^\n 31 |     } catch {\n    `----\n\n  x typescript(no-unsafe-member-access): Unsafe member access .locals on an `any` value.\n    ,-[src/middleware.ts:32:11]\n 31 |     } catch {\n 32 |         context.locals.session = null;\n    :                 ^^^^^^\n 33 |     }\n    `----\n\n  x typescript(no-unsafe-return): Unsafe return of a value of type `any`.\n    ,-[src/middleware.ts:35:2]\n 34 | \n 35 |     return next();\n    :     ^^^^^^^^^^^^^^\n 36 | });\n    `----\n  help: Returned expression has type `any`. Return a safely typed value or narrow the value before returning it.\n\n  x typescript(no-unsafe-call): Unsafe call of a(n) `any` typed value.\n    ,-[src/middleware.ts:35:9]\n 34 | \n 35 |     return next();\n    :            ^^^^\n 36 | });\n    `----\n\nFound 0 warnings and 52 errors.\nFinished in 11.1s on 524 files with 279 rules using 8 threads.\n[ELIFECYCLE] Command failed with exit code 1.\n[ELIFECYCLE] Command failed with exit code 1.\n[ELIFECYCLE] Command failed with exit code 1.\n"
+		},
+		{
+			"name": "deploy",
+			"command": [
+				"pnpm",
+				"check:deploy"
+			],
+			"status": "not_run",
+			"exitCode": null,
+			"durationMs": 0,
+			"logPath": null,
+			"logTail": ""
+		},
+		{
+			"name": "e2e",
+			"command": [
+				"pnpm",
+				"test:e2e"
+			],
+			"status": "not_run",
+			"exitCode": null,
+			"durationMs": 0,
+			"logPath": null,
+			"logTail": ""
+		}
+	]
+}
