@@ -34,17 +34,20 @@ export const TURRET_TREND_POINTS_MAX = 1000;
 export const turretTrendQuerySchema = turretTimeRangeSchema
 	.safeExtend({ bucket: turretTrendBucketSchema.default("day") })
 	.superRefine(({ from, to, bucket }, context) => {
-		if (from === undefined || to === undefined) return;
+		if (from === undefined || to === undefined) {
+			return;
+		}
 		const step = turretTrendBuckets[bucket];
 		if (
 			Math.ceil(to / step) - Math.floor(from / step) >
 			TURRET_TREND_POINTS_MAX
-		)
+		) {
 			context.addIssue({
 				code: "custom",
 				path: ["from"],
 				message: `Use a range with ${TURRET_TREND_POINTS_MAX} buckets or fewer.`,
 			});
+		}
 	});
 export function resolveTurretTimeRange(
 	input: z.output<typeof turretTimeRangeSchema>,

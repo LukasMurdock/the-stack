@@ -46,45 +46,58 @@ export type Check = {
 
 export type CheckSummary = {
 	readonly state: "pending" | "passed" | "failed";
-	readonly checks: readonly Check[];
-	readonly failed: readonly Check[];
+	readonly checks: ReadonlyArray<Check>;
+	readonly failed: ReadonlyArray<Check>;
 };
 
 // `gh api .../check-runs` output -> the runs on the commit. More runs than
 // one page holds would leave some unread, so that is an error, not a pass.
-export function parseCheckRuns(json: string): readonly CheckRun[] {
+export function parseCheckRuns(json: string): ReadonlyArray<CheckRun> {
 	const response = checkRunsResponseSchema.parse(JSON.parse(json));
-	if (response.total_count > response.check_runs.length)
+	if (response.total_count > response.check_runs.length) {
 		throw new ReleaseError(
 			`The commit has ${response.total_count} check runs; ci:wait reads at most ${CHECK_RUNS_PER_PAGE_MAX}.`
 		);
+	}
 	return response.check_runs;
 }
 
 function checkResult(run: CheckRun): CheckResult {
-	if (run.status !== "completed") return "pending";
-	if (run.conclusion === "success") return "pass";
-	if (run.conclusion === "skipped" || run.conclusion === "neutral")
+	if (run.status !== "completed") {
+		return "pending";
+	}
+	if (run.conclusion === "success") {
+		return "pass";
+	}
+	if (run.conclusion === "skipped" || run.conclusion === "neutral") {
 		return "skip";
+	}
 	return "fail";
 }
 
-function summaryState(checks: readonly Check[]): CheckSummary["state"] {
-	if (checks.length === 0) return "pending";
-	if (checks.some((check) => check.result === "pending")) return "pending";
-	if (checks.some((check) => check.result === "fail")) return "failed";
+function summaryState(checks: ReadonlyArray<Check>): CheckSummary["state"] {
+	if (checks.length === 0) {
+		return "pending";
+	}
+	if (checks.some((check) => check.result === "pending")) {
+		return "pending";
+	}
+	if (checks.some((check) => check.result === "fail")) {
+		return "failed";
+	}
 	return "passed";
 }
 
 // GitHub check runs -> one verdict. No runs yet, or any unfinished run, is
 // "pending": a ref is never reported green before CI has reported. A commit
 // can carry several runs per check (push, schedule, re-run); the newest wins.
-export function summarizeChecks(runs: readonly CheckRun[]): CheckSummary {
+export function summarizeChecks(runs: ReadonlyArray<CheckRun>): CheckSummary {
 	const latest = new Map<string, CheckRun>();
 	for (const run of runs) {
 		const previous = latest.get(run.name);
-		if (previous === undefined || (previous.id ?? 0) < (run.id ?? 0))
+		if (previous === undefined || (previous.id ?? 0) < (run.id ?? 0)) {
 			latest.set(run.name, run);
+		}
 	}
 	const checks = [...latest.values()]
 		.map((run) => ({
@@ -99,8 +112,10 @@ export function summarizeChecks(runs: readonly CheckRun[]): CheckSummary {
 	return { state: summaryState(checks), checks, failed };
 }
 
-export function formatChecks(checks: readonly Check[]): string {
-	if (checks.length === 0) return "  (no check runs reported yet)";
+export function formatChecks(checks: ReadonlyArray<Check>): string {
+	if (checks.length === 0) {
+		return "  (no check runs reported yet)";
+	}
 	return checks
 		.map((check) => {
 			const detail =
@@ -113,7 +128,9 @@ export function formatChecks(checks: readonly Check[]): string {
 // GitHub Actions check runs link to their job; `gh run view --job` reads its log.
 export function actionsJobId(run: CheckRun): string | null {
 	const slug = run.app?.slug;
-	if (slug !== undefined && slug !== "github-actions") return null;
+	if (slug !== undefined && slug !== "github-actions") {
+		return null;
+	}
 	const match = /\/job\/(\d+)/.exec(run.html_url ?? run.details_url ?? "");
 	return match?.[1] ?? null;
 }
@@ -146,20 +163,27 @@ export type Target =
 // "12" or "#12" -> a pull request number; anything else -> null.
 export function parsePullRequestNumber(value: string): number | null {
 	const match = /^#?(\d+)$/.exec(value);
-	if (match?.[1] === undefined) return null;
+	if (match?.[1] === undefined) {
+		return null;
+	}
 	const number = Number(match[1]);
-	if (!Number.isSafeInteger(number) || number < 1)
+	if (!Number.isSafeInteger(number) || number < 1) {
 		throw new UsageError(
 			`A pull request number must be a positive integer, got "${value}".`
 		);
+	}
 	return number;
 }
 
 // `pnpm ci:wait 12` / `#12` waits on a PR head; anything else is a git ref.
 export function parseTarget(value: string | undefined): Target {
-	if (value === undefined) return { kind: "ref", ref: "HEAD" };
+	if (value === undefined) {
+		return { kind: "ref", ref: "HEAD" };
+	}
 	const number = parsePullRequestNumber(value);
-	if (number === null) return { kind: "ref", ref: value };
+	if (number === null) {
+		return { kind: "ref", ref: value };
+	}
 	return { kind: "pr", number };
 }
 
@@ -195,8 +219,9 @@ export function mergeAction(
 				`PR #${pr.number} is closed without merging.`
 			);
 		case "OPEN":
-			if (pr.isDraft)
+			if (pr.isDraft) {
 				throw new ReleaseError(`PR #${pr.number} is a draft.`);
+			}
 			return "merge";
 		default:
 			return assertNever(pr.state);
@@ -213,10 +238,11 @@ export function productionOrigin(appUrl: string): string {
 			{ cause: error }
 		);
 	}
-	if (parsed.hostname.endsWith(".example") || parsed.protocol !== "https:")
+	if (parsed.hostname.endsWith(".example") || parsed.protocol !== "https:") {
 		throw new ReleaseError(
 			`Set deploymentCloudflare.vars.APP_URL in config/cloudflare.mjs to your production HTTPS origin (now ${appUrl}).`
 		);
+	}
 	return parsed.origin;
 }
 
@@ -244,8 +270,9 @@ export function parseHealth(body: string): HealthRead {
 		return { kind: "unavailable", reason: "response is not JSON" };
 	}
 	const parsed = healthSchema.safeParse(json);
-	if (!parsed.success)
+	if (!parsed.success) {
 		return { kind: "unavailable", reason: "response has no commit field" };
+	}
 	return {
 		kind: "served",
 		commit: parsed.data.commit,
@@ -271,7 +298,7 @@ const readinessEmailSchema = z.object({
 // A /api/readiness body -> warnings to print. Failed email delivery does not
 // fail a release: the app serves, but invitations and password resets do not
 // arrive.
-export function readinessWarnings(body: string): string[] {
+export function readinessWarnings(body: string): Array<string> {
 	let json: unknown;
 	try {
 		json = JSON.parse(body);
@@ -279,9 +306,13 @@ export function readinessWarnings(body: string): string[] {
 		return [];
 	}
 	const parsed = readinessEmailSchema.safeParse(json);
-	if (!parsed.success) return [];
+	if (!parsed.success) {
+		return [];
+	}
 	const lastSend = parsed.data.email.lastSend;
-	if (!lastSend || lastSend.outcome !== "failed") return [];
+	if (!lastSend || lastSend.outcome !== "failed") {
+		return [];
+	}
 	const at = new Date(lastSend.atMs).toISOString();
 	const code = lastSend.code === null ? "" : ` (${lastSend.code})`;
 	return [
@@ -291,7 +322,9 @@ export function readinessWarnings(body: string): string[] {
 }
 
 export function servedCommit(health: HealthRead): string | null {
-	if (health.kind === "served") return health.commit;
+	if (health.kind === "served") {
+		return health.commit;
+	}
 	return null;
 }
 

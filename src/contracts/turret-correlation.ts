@@ -8,7 +8,7 @@ const sessionIdSchema = z.string().min(1).max(128);
 export function turretCorrelationHeaders(
 	session: { sessionId: string; lastRrwebTsMs: number | null },
 	now: number
-): Record<string, string> {
+) {
 	return {
 		[sessionHeader]: session.sessionId,
 		[replayTimestampHeader]: String(session.lastRrwebTsMs ?? now),

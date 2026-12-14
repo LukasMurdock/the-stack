@@ -12,8 +12,8 @@ import {
 	limitBody,
 	operationErrorHandler,
 	validationHook,
-	type OperationEnv,
 } from "../../worker/api/routes/_shared/operation-http";
+import type { OperationEnv } from "../../worker/api/routes/_shared/operation-http";
 import { createProject, listProjects } from "./operations";
 const app = new OpenAPIHono<OperationEnv>({ defaultHook: validationHook });
 app.onError(operationErrorHandler);

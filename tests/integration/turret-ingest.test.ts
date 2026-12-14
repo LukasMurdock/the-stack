@@ -3,7 +3,8 @@ import { recordWorkerError } from "../../src/worker/observability/turret";
 import { readSqlRow } from "../helpers/sqlite-d1";
 import assert from "node:assert/strict";
 import { z } from "zod";
-import test, { type TestContext } from "node:test";
+import test from "node:test";
+import type { TestContext } from "node:test";
 import { migratedSqlite } from "../helpers/migrations";
 import { api } from "../../src/worker/api";
 import { signUploadToken } from "../../src/worker/api/routes/_shared/turret-upload-token";
@@ -22,7 +23,7 @@ async function ingestFixture(t: TestContext) {
 		.prepare(
 			"INSERT INTO turret_sessions (session_id, started_at, user_id, policy_version, retention_expires_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
 		)
-		.run("session", now, "user", "1", now + 60000, now, now);
+		.run("session", now, "user", "1", now + 60_000, now, now);
 	const bucket = new FakeR2Bucket();
 	const key = "test-upload-signing-key";
 	const env = testBindings({
@@ -43,19 +44,20 @@ async function ingestFixture(t: TestContext) {
 		authorization = token,
 		contentLength?: string
 	) {
+		const headers = new Headers({
+			Origin: env.APP_URL,
+			"Content-Type": "application/json",
+			Authorization: `Bearer ${authorization}`,
+		});
+		if (contentLength !== undefined) {
+			headers.set("Content-Length", contentLength);
+		}
 		return api.request(
 			`http://localhost:4321/turret/replay-session/session/${endpoint}`,
 			{
 				method: "POST",
 				body,
-				headers: {
-					Origin: env.APP_URL,
-					"Content-Type": "application/json",
-					Authorization: `Bearer ${authorization}`,
-					...(contentLength === undefined
-						? {}
-						: { "Content-Length": contentLength }),
-				},
+				headers,
 			},
 			env,
 			{ waitUntil() {}, passThroughOnException() {}, props: {} }
@@ -115,12 +117,13 @@ test("every upload endpoint enforces mode and session-bound authorization before
 		pv: "1",
 	});
 	for (const endpoint of ["chunk", "blocked", "error", "feedback"]) {
-		for (const token of ["", "invalid", wrongSession, expired])
+		for (const token of ["", "invalid", wrongSession, expired]) {
 			assert.equal(
 				(await f.request(endpoint, "not json", token)).status,
 				401,
 				endpoint
 			);
+		}
 		f.env.TURRET_MODE = "off";
 		assert.equal(
 			(await f.request(endpoint, "not json")).status,
@@ -284,7 +287,7 @@ test("concurrent commits preserve one sequence and legacy objects can be verifie
 		f.request("chunk", JSON.stringify({ seq: 1, events: ["second"] })),
 	]);
 	assert.deepEqual(
-		competing.map((response) => response.status).sort(),
+		competing.map((response) => response.status).sort((a, b) => a - b),
 		[200, 409]
 	);
 	assert.equal(
@@ -333,7 +336,10 @@ test("feedback validates before storage and preserves accepted message boundarie
 		assert.equal(response.status, 200, await response.clone().text());
 	}
 	const rows = f.sqlite
-		.prepare<unknown[], { message: string; contact: string; url: string }>(
+		.prepare<
+			Array<unknown>,
+			{ message: string; contact: string; url: string }
+		>(
 			"SELECT message, contact, url FROM turret_user_feedback ORDER BY rowid"
 		)
 		.all();
@@ -380,7 +386,7 @@ test("error ingestion rejects invalid dates before writing and bounds stored dia
 			JSON.stringify({
 				ts,
 				message: "m".repeat(2001),
-				stack: "s".repeat(20001),
+				stack: "s".repeat(20_001),
 				fingerprint: "f".repeat(257),
 			})
 		);
@@ -388,7 +394,7 @@ test("error ingestion rejects invalid dates before writing and bounds stored dia
 	}
 	const rows = f.sqlite
 		.prepare<
-			unknown[],
+			Array<unknown>,
 			{ ts: number; message: string; stack: string; fingerprint: string }
 		>(
 			"SELECT ts, message, stack, fingerprint FROM turret_session_errors ORDER BY ts"
@@ -400,7 +406,7 @@ test("error ingestion rejects invalid dates before writing and bounds stored dia
 	);
 	for (const row of rows) {
 		assert.equal(row.message, "m".repeat(2000));
-		assert.equal(row.stack, "s".repeat(20000));
+		assert.equal(row.stack, "s".repeat(20_000));
 		assert.equal(row.fingerprint, "f".repeat(256));
 	}
 });
@@ -456,8 +462,9 @@ test("client and worker error persistence rolls back failed session updates and 
 	);
 	f.sqlite.exec("DROP TRIGGER reject_error_count");
 	const responses = await Promise.all(Array.from({ length: 4 }, client));
-	for (const response of responses)
+	for (const response of responses) {
 		assert.equal(response.status, 200, await response.clone().text());
+	}
 	await worker("session");
 	assert.deepEqual(
 		readSqlRow(

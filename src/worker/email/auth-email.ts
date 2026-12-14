@@ -1,7 +1,8 @@
-import * as React from "react";
+import { createElement } from "react";
 import type { EmailSendOutcome } from "../../contracts/email-send-outcome";
 import { AuthEmail } from "../emails/auth-email";
-import { authEmailCopy, type AuthEmailType } from "../emails/auth-email-copy";
+import { authEmailCopy } from "../emails/auth-email-copy";
+import type { AuthEmailType } from "../emails/auth-email-copy";
 import { renderEmail } from "../emails/render";
 import { recordEmailSendFailure } from "../observability/evlog";
 import type { ObservabilityContext } from "../observability/tracing";
@@ -10,15 +11,14 @@ import {
 	resolveEmailTransport,
 	isLocalEmailEnvironment,
 	emailErrorCode,
-	type EmailEnvironment,
-	type EmailTransport,
 } from "./send-email";
+import type { EmailEnvironment, EmailTransport } from "./send-email";
 import {
 	acceptedOutcome,
 	failedOutcome,
 	recordEmailSendOutcomeSafely,
-	type EmailOutcomeStore,
 } from "./send-outcome";
+import type { EmailOutcomeStore } from "./send-outcome";
 
 type AuthEmailEnvironment = EmailEnvironment & {
 	PRODUCT_NAME: string;
@@ -39,8 +39,11 @@ type AuthEmailRequest = {
 // and provider outcomes in CORE_KV for readiness and the admin banner.
 export async function sendAuthEmail(args: AuthEmailRequest): Promise<void> {
 	const operation = deliverAuthEmail(args);
-	if (args.ctx) args.ctx.waitUntil(operation);
-	else await operation;
+	if (args.ctx) {
+		args.ctx.waitUntil(operation);
+	} else {
+		await operation;
+	}
 }
 
 async function deliverAuthEmail(args: AuthEmailRequest): Promise<void> {
@@ -48,7 +51,9 @@ async function deliverAuthEmail(args: AuthEmailRequest): Promise<void> {
 	let provider: EmailSendOutcome["provider"] | null = null;
 	try {
 		const transport = resolveEmailTransport(env);
-		if (transport !== "log") provider = transport;
+		if (transport !== "log") {
+			provider = transport;
+		}
 		await composeAndSend(args, transport);
 	} catch (error: unknown) {
 		const code = emailErrorCode(error);
@@ -65,7 +70,7 @@ async function deliverAuthEmail(args: AuthEmailRequest): Promise<void> {
 		});
 		// A transport that does not resolve is configuration, which readiness
 		// already reports; only provider sends are recorded.
-		if (provider !== null)
+		if (provider !== null) {
 			await recordEmailSendOutcomeSafely(
 				env.CORE_KV,
 				failedOutcome(
@@ -73,13 +78,15 @@ async function deliverAuthEmail(args: AuthEmailRequest): Promise<void> {
 					{ error, code }
 				)
 			);
+		}
 		return;
 	}
-	if (provider !== null)
+	if (provider !== null) {
 		await recordEmailSendOutcomeSafely(
 			env.CORE_KV,
 			acceptedOutcome({ type, provider, atMs: Date.now() })
 		);
+	}
 }
 
 async function composeAndSend(
@@ -87,10 +94,12 @@ async function composeAndSend(
 	transport: EmailTransport
 ): Promise<void> {
 	const { env, ctx, requestId, type, to, url } = args;
-	if (transport === "log" && isLocalEmailEnvironment(env))
+	if (transport === "log" && isLocalEmailEnvironment(env)) {
+		// oxlint-disable-next-line no-console -- local log-only transport prints auth links for dev and tests
 		console.log("[email:log-only:url]", { type, to, url });
+	}
 	const rendered = await renderEmail(
-		React.createElement(AuthEmail, {
+		createElement(AuthEmail, {
 			type,
 			productName: env.PRODUCT_NAME,
 			url,

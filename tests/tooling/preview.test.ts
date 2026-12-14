@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import type { SpawnSyncReturns } from "node:child_process";
 import {
 	chmodSync,
 	mkdirSync,
@@ -10,7 +11,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import test from "node:test";
+import test, { after, before, describe } from "node:test";
 import { e2ePaths } from "../../scripts/testing/e2e.ts";
 
 const PREVIEW_SCRIPT = path.resolve("scripts/preview.mjs");
@@ -25,9 +26,8 @@ copyFileSync(".void/preview-deploy-config.json", ".wrangler/deploy/config.json")
 writeFileSync("served.json", readFileSync(".wrangler/deploy/config.json"));
 `;
 
-function checkout(t: test.TestContext) {
+function createCheckout() {
 	const root = mkdtempSync(path.join(tmpdir(), "stack-preview-"));
-	t.after(() => rmSync(root, { recursive: true, force: true }));
 	const bin = path.join(root, "bin");
 	mkdirSync(bin);
 	writeFileSync(path.join(bin, "pnpm"), FAKE_PNPM);
@@ -50,24 +50,55 @@ function checkout(t: test.TestContext) {
 			},
 		});
 	const served = () => readFileSync(path.join(root, "served.json"), "utf8");
-	return { root, run, served };
+	const cleanup = () => rmSync(root, { recursive: true, force: true });
+	return { root, run, served, cleanup };
 }
 
-test("a browser-test preview serves its port's build, not the checkout's last build", (t) => {
-	const { root, run, served } = checkout(t);
-	const port = 4399;
+describe("pnpm preview", () => {
 	const own = '{"configPath":"../e2e/4399/dist/server/wrangler.json"}';
-	const { deployConfig } = e2ePaths(port, root);
-	mkdirSync(path.dirname(deployConfig), { recursive: true });
-	writeFileSync(deployConfig, own);
-	const result = run({ STACK_E2E: "1", STACK_E2E_PORT: String(port) });
-	assert.equal(result.status, 0, result.stderr);
-	assert.equal(served(), own);
-});
+	const cleanups: Array<() => void> = [];
+	let e2eResult: SpawnSyncReturns<string> | undefined;
+	let e2eServed = "";
+	let defaultResult: SpawnSyncReturns<string> | undefined;
+	let defaultServed = "";
 
-test("pnpm preview serves the checkout's last build", (t) => {
-	const { run, served } = checkout(t);
-	const result = run({ STACK_E2E: "" });
-	assert.equal(result.status, 0, result.stderr);
-	assert.equal(served(), '{"configPath":"../../dist/server/wrangler.json"}');
+	before(() => {
+		const e2eCheckout = createCheckout();
+		cleanups.push(e2eCheckout.cleanup);
+		const port = 4399;
+		const { deployConfig } = e2ePaths(port, e2eCheckout.root);
+		mkdirSync(path.dirname(deployConfig), { recursive: true });
+		writeFileSync(deployConfig, own);
+		e2eResult = e2eCheckout.run({
+			STACK_E2E: "1",
+			STACK_E2E_PORT: String(port),
+		});
+		e2eServed = e2eCheckout.served();
+
+		const defaultCheckout = createCheckout();
+		cleanups.push(defaultCheckout.cleanup);
+		defaultResult = defaultCheckout.run({ STACK_E2E: "" });
+		defaultServed = defaultCheckout.served();
+	});
+
+	after(() => {
+		for (const cleanup of cleanups) {
+			cleanup();
+		}
+	});
+
+	test("a browser-test preview serves its port's build, not the checkout's last build", () => {
+		assert.ok(e2eResult);
+		assert.equal(e2eResult.status, 0, e2eResult.stderr);
+		assert.equal(e2eServed, own);
+	});
+
+	test("pnpm preview serves the checkout's last build", () => {
+		assert.ok(defaultResult);
+		assert.equal(defaultResult.status, 0, defaultResult.stderr);
+		assert.equal(
+			defaultServed,
+			'{"configPath":"../../dist/server/wrangler.json"}'
+		);
+	});
 });

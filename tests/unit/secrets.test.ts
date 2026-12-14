@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import test, { type TestContext } from "node:test";
+import test from "node:test";
+import type { TestContext } from "node:test";
 import {
 	productionSecretNames,
 	secretsStorePrefix,
@@ -13,7 +14,6 @@ import {
 	workerSecrets,
 } from "../../src/contracts/secrets";
 import {
-	MissingSecretError,
 	missingRequiredSecrets,
 	parseSecretValue,
 	requireSecret,
@@ -32,9 +32,9 @@ function failingStoreSecret(message: string): SecretsStoreSecret {
 	return { get: () => Promise.reject(new Error(message)) };
 }
 
-function captureErrors(t: TestContext): unknown[][] {
-	const calls: unknown[][] = [];
-	t.mock.method(console, "error", (...args: unknown[]) => {
+function captureErrors(t: TestContext): Array<Array<unknown>> {
+	const calls: Array<Array<unknown>> = [];
+	t.mock.method(console, "error", (...args: Array<unknown>) => {
 		calls.push(args);
 	});
 	return calls;
@@ -46,8 +46,9 @@ test("the contract lists every secret once, and production binds every required 
 		Object.keys(workerSecrets).sort()
 	);
 	assert.deepEqual(requiredSecretNames(), ["BETTER_AUTH_SECRET"]);
-	for (const name of requiredSecretNames())
+	for (const name of requiredSecretNames()) {
 		assert.ok(productionSecretNames.includes(name));
+	}
 	assert.deepEqual(
 		deploymentCloudflare.secrets_store_secrets.map((entry) => [
 			entry.binding,
@@ -131,14 +132,10 @@ test("an unreadable or invalid secret is reported by name, never by value, and t
 		]
 	);
 	assert.ok(!JSON.stringify(errors).includes("too-short-secret-value"));
-	assert.throws(
-		() => requireSecret(resolved, "BETTER_AUTH_SECRET"),
-		(error: unknown) =>
-			error instanceof MissingSecretError &&
-			/BETTER_AUTH_SECRET is not configured.*Secrets Store/.test(
-				error.message
-			)
-	);
+	assert.throws(() => requireSecret(resolved, "BETTER_AUTH_SECRET"), {
+		name: "MissingSecretError",
+		message: /BETTER_AUTH_SECRET is not configured.*Secrets Store/,
+	});
 });
 
 test("the request env carries resolved strings and no Store binding objects", async () => {

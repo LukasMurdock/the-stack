@@ -11,8 +11,12 @@ declare global {
 }
 
 function start(): void {
-	if (typeof window === "undefined") return;
-	if (window.__turretAutoStarted) return;
+	if (typeof window === "undefined") {
+		return;
+	}
+	if (window.__turretAutoStarted) {
+		return;
+	}
 	window.__turretAutoStarted = true;
 
 	observeTurretCapture(sessionSource(authClient.$store.atoms));

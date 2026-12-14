@@ -44,11 +44,11 @@ test("non-JSON errors retain HTTP status and successful responses validate their
 test("shared transport accepts request metadata without depending on its producer", async (t) => {
 	const { apiClient, setApiRequestHeaders } =
 		await import("../../src/react-app/api");
-	const received: Headers[] = [];
+	const received: Array<Headers> = [];
 	t.mock.method(
 		globalThis,
 		"fetch",
-		async (_url: unknown, init?: RequestInit) => {
+		async (_url: string | URL | Request, init?: RequestInit) => {
 			received.push(new Headers(init?.headers));
 			return Response.json({ ok: true });
 		}

@@ -11,7 +11,9 @@ function findDbPath() {
 		["scripts/find-d1-sqlite.mjs", "core_users"],
 		{ encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] }
 	);
-	if (result.status !== 0) process.exit(result.status ?? 1);
+	if (result.status !== 0) {
+		process.exit(result.status ?? 1);
+	}
 	return result.stdout;
 }
 

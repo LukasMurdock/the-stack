@@ -3,21 +3,22 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 import { is, Column } from "drizzle-orm";
 import { SQLiteTable, getTableConfig } from "drizzle-orm/sqlite-core";
-import * as core from "../../src/bindings/d1/core/schema";
-import * as turret from "../../src/bindings/d1/turret/schema";
+import { allCoreSchema, allTurretSchema } from "../helpers/schemas";
 import { migratedSqlite, migrationDirectory } from "../helpers/migrations";
 import { readSqlRow } from "../helpers/sqlite-d1";
 import { z } from "zod";
 
 test("full migration chains preserve declared columns, indexes and foreign keys", (t) => {
 	for (const [name, schema] of [
-		["core", core],
-		["turret", turret],
+		["core", allCoreSchema],
+		["turret", allTurretSchema],
 	] as const) {
 		const sqlite = migratedSqlite(name);
 		t.after(() => sqlite.close());
 		for (const table of Object.values(schema)) {
-			if (!is(table, SQLiteTable)) continue;
+			if (!is(table, SQLiteTable)) {
+				continue;
+			}
 			const config = getTableConfig(table);
 			const columns = z
 				.array(
@@ -49,12 +50,13 @@ test("full migration chains preserve declared columns, indexes and foreign keys"
 					column.getSQLType(),
 					`${config.name}.${column.name}`
 				);
-				if (column.notNull)
+				if (column.notNull) {
 					assert.equal(
 						actual.notnull,
 						1,
 						`${config.name}.${column.name}`
 					);
+				}
 			}
 			const indexes = z
 				.array(z.object({ name: z.string(), unique: z.number() }))
@@ -132,8 +134,8 @@ test("full migration chains preserve declared columns, indexes and foreign keys"
 // migration still creates. Forks that delete a feature must delete its tables.
 test("migration chains create exactly the tables the schemas declare", (t) => {
 	for (const [name, schema] of [
-		["core", core],
-		["turret", turret],
+		["core", allCoreSchema],
+		["turret", allTurretSchema],
 	] as const) {
 		const sqlite = migratedSqlite(name);
 		t.after(() => sqlite.close());

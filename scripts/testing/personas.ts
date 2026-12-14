@@ -12,7 +12,9 @@ export function fixtureEmail(persona: FixturePersona): string {
 }
 
 export function fixtureRole(persona: FixturePersona): "admin" | "user" {
-	if (persona === "admin") return "admin";
+	if (persona === "admin") {
+		return "admin";
+	}
 	return "user";
 }
 

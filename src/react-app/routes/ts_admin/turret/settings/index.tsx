@@ -1,7 +1,5 @@
-import {
-	turretComplianceSchema,
-	type TurretCompliance,
-} from "@/contracts/turret-policy";
+import { turretComplianceSchema } from "@/contracts/turret-policy";
+import type { TurretCompliance } from "@/contracts/turret-policy";
 import { useDraftValue } from "@/react-app/hooks/useDraftValue";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -36,6 +34,13 @@ function editablePolicy(policy: TurretCompliance) {
 	} satisfies TurretComplianceUpdate;
 }
 
+function policySaveStatus(savedAt: number | null, isDirty: boolean): string {
+	if (savedAt !== null) {
+		return `Saved ${new Date(savedAt).toLocaleTimeString()}`;
+	}
+	return isDirty ? "Unsaved changes" : "";
+}
+
 function TurretSettingsPage() {
 	const navigate = useNavigate();
 	const qc = useQueryClient();
@@ -59,7 +64,7 @@ function TurretSettingsPage() {
 	const [savedAt, setSavedAt] = useState<number | null>(null);
 
 	const isDirty =
-		policy != null &&
+		policy !== undefined &&
 		JSON.stringify(editablePolicy(policy)) !== JSON.stringify(draft);
 
 	async function saveCompliance() {
@@ -160,11 +165,15 @@ function TurretSettingsPage() {
 							<div className="text-sm text-muted-foreground">
 								Loading…
 							</div>
-						) : complianceQuery.isError ? (
+						) : null}
+						{!complianceQuery.isLoading &&
+						complianceQuery.isError ? (
 							<div className="text-sm text-muted-foreground">
 								Failed to load policy.
 							</div>
-						) : (
+						) : null}
+						{!complianceQuery.isLoading &&
+						!complianceQuery.isError ? (
 							<>
 								<div className="space-y-2">
 									<Label htmlFor="retentionDays">
@@ -254,11 +263,7 @@ function TurretSettingsPage() {
 
 								<div className="flex items-center justify-between gap-3 pt-2">
 									<div className="text-xs text-muted-foreground">
-										{savedAt
-											? `Saved ${new Date(savedAt).toLocaleTimeString()}`
-											: isDirty
-												? "Unsaved changes"
-												: ""}
+										{policySaveStatus(savedAt, isDirty)}
 									</div>
 									<Button
 										type="button"
@@ -272,7 +277,7 @@ function TurretSettingsPage() {
 									</Button>
 								</div>
 							</>
-						)}
+						) : null}
 					</CardContent>
 				</Card>
 			</div>

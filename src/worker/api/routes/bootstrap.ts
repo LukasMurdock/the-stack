@@ -5,7 +5,7 @@ import { eq, sql } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
 import { makeCoreDb } from "../../../bindings/d1/core/db";
 
-import * as schema from "../../../bindings/d1/core/schema";
+import { auth_user } from "../../../bindings/d1/core/schema";
 import { createAuth } from "../../auth";
 import { generatePassword } from "../../generated-password";
 import { emailReadiness } from "./readiness";
@@ -82,8 +82,9 @@ function timingSafeEqual(a: string, b: string): boolean {
 
 // zod-openapi rejects a body that is not JSON before the validation hook runs.
 bootstrapApp.onError((error, c) => {
-	if (error instanceof HTTPException && error.status === 400)
+	if (error instanceof HTTPException && error.status === 400) {
 		return c.json({ ok: false, status: "invalid_request" }, 400, NO_STORE);
+	}
 	throw error;
 });
 
@@ -93,18 +94,23 @@ const routes = bootstrapApp.openapi(
 		const env = c.env;
 		const expectedSecret = env.BOOTSTRAP_SECRET;
 		const providedSecret = c.req.header("x-bootstrap-secret") ?? "";
-		if (!expectedSecret || !timingSafeEqual(providedSecret, expectedSecret))
+		if (
+			!expectedSecret ||
+			!timingSafeEqual(providedSecret, expectedSecret)
+		) {
 			return c.json(
 				{ ok: false, status: "already_bootstrapped" },
 				401,
 				NO_STORE
 			);
-		if (!env.ADMIN_EMAIL || !env.APP_URL)
+		}
+		if (!env.ADMIN_EMAIL || !env.APP_URL) {
 			return c.json(
 				{ ok: false, status: "already_bootstrapped" },
 				500,
 				NO_STORE
 			);
+		}
 		const adminEmail = env.ADMIN_EMAIL.toLowerCase();
 		// An absent body keeps the original email behaviour for existing callers.
 		const delivery: Delivery = c.req.valid("json").delivery ?? "email";
@@ -114,41 +120,47 @@ const routes = bootstrapApp.openapi(
 		if (
 			delivery === "email" &&
 			emailReadiness(env).delivery === "unavailable"
-		)
+		) {
 			return c.json(
 				{ ok: false, status: "email_unavailable" },
 				503,
 				NO_STORE
 			);
+		}
 
 		const bootstrappedKey = `bootstrap:admin:${adminEmail}`;
-		if (await env.CORE_KV.get(bootstrappedKey))
+		if (await env.CORE_KV.get(bootstrappedKey)) {
 			return c.json(
 				{ ok: true, status: "already_bootstrapped" },
 				409,
 				NO_STORE
 			);
+		}
 
 		const auth = createAuth(env, c.executionCtx, c.get("requestId"));
 		const password = await ensureAdmin(env, auth, { adminEmail, delivery });
-		if (password === undefined)
+		if (password === undefined) {
 			return c.json(
 				{ ok: false, status: "already_bootstrapped" },
 				500,
 				NO_STORE
 			);
+		}
 		if (delivery === "email")
-			// The generated password is discarded; the admin sets their own.
+		// The generated password is discarded; the admin sets their own.
+		{
 			await auth.api.requestPasswordReset({
 				body: {
 					email: adminEmail,
 					redirectTo: `${env.APP_URL}/reset-password`,
 				},
 			});
+		}
 		await env.CORE_KV.put(bootstrappedKey, new Date().toISOString());
 
-		if (delivery === "email")
+		if (delivery === "email") {
 			return c.json({ ok: true, status: "bootstrapped" }, 200, NO_STORE);
+		}
 		// The only copy of the password. It is not logged or stored in plain text.
 		const credential = { email: adminEmail, password };
 		return c.json(
@@ -158,7 +170,9 @@ const routes = bootstrapApp.openapi(
 		);
 	},
 	(result, c) => {
-		if (result.success) return undefined;
+		if (result.success) {
+			return undefined;
+		}
 		return c.json({ ok: false, status: "invalid_request" }, 400, NO_STORE);
 	}
 );
@@ -175,7 +189,7 @@ async function ensureAdmin(
 	const password = generatePassword(BOOTSTRAP_PASSWORD_LENGTH);
 	// Better Auth stores addresses lower-cased; ADMIN_EMAIL may not be.
 	const existingUser = await db.query.auth_user.findFirst({
-		where: sql`lower(${schema.auth_user.email}) = ${request.adminEmail}`,
+		where: sql`lower(${auth_user.email}) = ${request.adminEmail}`,
 	});
 
 	let userId: string;
@@ -184,8 +198,9 @@ async function ensureAdmin(
 		// Email delivery leaves an existing credential alone: the reset link
 		// replaces it. Showing a password must replace it now, and end every
 		// session, so whoever registered this address first is locked out.
-		if (request.delivery === "response")
+		if (request.delivery === "response") {
 			await replaceCredential(auth, { userId, password });
+		}
 	} else {
 		// Sign-up stays disabled for the public; this server-side call creates
 		// the initial admin.
@@ -198,16 +213,18 @@ async function ensureAdmin(
 			},
 		});
 		const createdUser = await db.query.auth_user.findFirst({
-			where: sql`lower(${schema.auth_user.email}) = ${request.adminEmail}`,
+			where: sql`lower(${auth_user.email}) = ${request.adminEmail}`,
 		});
-		if (!createdUser) return undefined;
+		if (!createdUser) {
+			return undefined;
+		}
 		userId = createdUser.id;
 	}
 
 	await db
-		.update(schema.auth_user)
+		.update(auth_user)
 		.set({ emailVerified: true, role: "admin" })
-		.where(eq(schema.auth_user.id, userId));
+		.where(eq(auth_user.id, userId));
 	return password;
 }
 

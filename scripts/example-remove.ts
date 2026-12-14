@@ -8,13 +8,13 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import {
-	type Command,
 	CommandError,
 	isEntryPoint,
 	parseCommandLine,
 	runCli,
 	UsageError,
 } from "./lib/cli.ts";
+import type { Command } from "./lib/cli.ts";
 
 export const EXAMPLE_REMOVE_USAGE = `Usage: pnpm example:remove [--dry-run] [--deployed]
 
@@ -79,7 +79,9 @@ export type MarkerKind = "start" | "end";
 
 export function markerKind(line: string): MarkerKind | undefined {
 	const match = MARKER_PATTERN.exec(line);
-	if (match === null) return undefined;
+	if (match === null) {
+		return undefined;
+	}
 	return match[1] === "start" ? "start" : "end";
 }
 
@@ -89,16 +91,19 @@ export type ExampleRemoveOptions = {
 };
 
 export function parseExampleRemoveOptions(
-	argv: readonly string[]
+	argv: ReadonlyArray<string>
 ): Command<ExampleRemoveOptions> {
 	const { values, positionals } = parseCommandLine(argv, {
 		"dry-run": { type: "boolean" },
 		deployed: { type: "boolean" },
 		help: { type: "boolean", short: "h" },
 	});
-	if (values.help === true) return { kind: "help" };
-	if (positionals.length > 0)
+	if (values.help === true) {
+		return { kind: "help" };
+	}
+	if (positionals.length > 0) {
 		throw new UsageError(`Unexpected argument: ${positionals.join(" ")}.`);
+	}
 	return {
 		kind: "run",
 		options: {
@@ -117,41 +122,48 @@ export type MarkedEdit = {
 
 // Drops every start..end block, markers included. Blocks do not nest.
 export function removeMarkedBlocks(file: string, content: string): MarkedEdit {
-	const kept: string[] = [];
+	const kept: Array<string> = [];
 	let blockCount = 0;
 	let removedLineCount = 0;
 	let startLine: number | undefined;
 	for (const [index, line] of content.split("\n").entries()) {
 		const kind = markerKind(line);
 		if (kind === "start") {
-			if (startLine !== undefined)
+			if (startLine !== undefined) {
 				throw new CommandError(
 					`${file}:${index + 1}: example:start inside the block opened on line ${startLine}.`
 				);
+			}
 			startLine = index + 1;
 		} else if (kind === "end") {
-			if (startLine === undefined)
+			if (startLine === undefined) {
 				throw new CommandError(
 					`${file}:${index + 1}: example:end without example:start.`
 				);
+			}
 			startLine = undefined;
 			blockCount += 1;
 			removedLineCount += 1;
 			continue;
 		}
-		if (startLine === undefined) kept.push(line);
-		else removedLineCount += 1;
+		if (startLine === undefined) {
+			kept.push(line);
+		} else {
+			removedLineCount += 1;
+		}
 	}
-	if (startLine !== undefined)
+	if (startLine !== undefined) {
 		throw new CommandError(
 			`${file}:${startLine}: example:start is never closed.`
 		);
+	}
 	return { file, content: kept.join("\n"), blockCount, removedLineCount };
 }
 
 // JSON files are rewritten from the parsed objects, which keep key order;
 // the schemas only check the fields this script reads.
 const jsonObjectSchema = z.record(z.string(), z.unknown());
+type JsonObject = z.infer<typeof jsonObjectSchema>;
 const journalEntrySchema = z.looseObject({ tag: z.string() });
 const packageScriptsSchema = z.record(z.string(), z.string());
 
@@ -164,17 +176,18 @@ export type MigrationPlan =
 	| { readonly kind: "drop" };
 
 export type RemovalPlan = {
-	readonly deletions: readonly string[];
-	readonly edits: readonly MarkedEdit[];
+	readonly deletions: ReadonlyArray<string>;
+	readonly edits: ReadonlyArray<MarkedEdit>;
 	readonly migration: MigrationPlan;
 	readonly packageJson: string;
 };
 
 function requireExists(root: string, file: string): void {
-	if (!existsSync(path.join(root, file)))
+	if (!existsSync(path.join(root, file))) {
 		throw new CommandError(
 			`${file} is missing. The example may already be removed, or the manifest in scripts/example-remove.ts is out of date.`
 		);
+	}
 }
 
 function readText(root: string, file: string): string {
@@ -182,7 +195,7 @@ function readText(root: string, file: string): string {
 	return readFileSync(path.join(root, file), "utf8");
 }
 
-function jsonText(value: unknown): string {
+function jsonText(value: JsonObject): string {
 	return `${JSON.stringify(value, null, "\t")}\n`;
 }
 
@@ -196,15 +209,19 @@ function planMigration(root: string, deployed: boolean): MigrationPlan {
 	const position = entries.findIndex(
 		(entry) => journalEntrySchema.parse(entry).tag === MIGRATION_TAG
 	);
-	if (position === -1)
+	if (position === -1) {
 		throw new CommandError(
 			`${JOURNAL_PATH} has no ${MIGRATION_TAG} entry.`
 		);
-	if (deployed) return { kind: "drop" };
-	if (position !== entries.length - 1)
+	}
+	if (deployed) {
+		return { kind: "drop" };
+	}
+	if (position !== entries.length - 1) {
 		throw new CommandError(
 			`Core migrations after ${MIGRATION_TAG} exist, so this history has probably been applied somewhere. Rerun with --deployed to keep it and drop the table in a new migration.`
 		);
+	}
 	let checksums: string | undefined;
 	if (existsSync(path.join(root, CHECKSUMS_PATH))) {
 		const ledger = readJsonObject(root, CHECKSUMS_PATH);
@@ -226,10 +243,11 @@ function planMigration(root: string, deployed: boolean): MigrationPlan {
 function planPackageJson(root: string): string {
 	const manifest = readJsonObject(root, PACKAGE_JSON_PATH);
 	const scripts = packageScriptsSchema.parse(manifest.scripts);
-	if (!(PACKAGE_SCRIPT in scripts))
+	if (!(PACKAGE_SCRIPT in scripts)) {
 		throw new CommandError(
 			`${PACKAGE_JSON_PATH} has no "${PACKAGE_SCRIPT}" script.`
 		);
+	}
 	const kept = Object.fromEntries(
 		Object.entries(scripts).filter(([name]) => name !== PACKAGE_SCRIPT)
 	);
@@ -238,20 +256,25 @@ function planPackageJson(root: string): string {
 
 // Reads everything and validates the whole removal before anything changes.
 export function planRemoval(root: string, deployed: boolean): RemovalPlan {
-	for (const file of EXAMPLE_PATHS) requireExists(root, file);
+	for (const file of EXAMPLE_PATHS) {
+		requireExists(root, file);
+	}
 	const edits = MARKED_FILES.map((file) =>
 		removeMarkedBlocks(file, readText(root, file))
 	);
 	for (const edit of edits) {
-		if (edit.blockCount === 0)
+		if (edit.blockCount === 0) {
 			throw new CommandError(
 				`${edit.file} has no example markers; update the manifest in scripts/example-remove.ts.`
 			);
+		}
 	}
 	const migration = planMigration(root, deployed);
-	const deletions: string[] = [...EXAMPLE_PATHS];
+	const deletions: Array<string> = [...EXAMPLE_PATHS];
 	if (migration.kind === "delete") {
-		for (const file of MIGRATION_FILES) requireExists(root, file);
+		for (const file of MIGRATION_FILES) {
+			requireExists(root, file);
+		}
 		deletions.push(...MIGRATION_FILES);
 	}
 	return {
@@ -262,38 +285,46 @@ export function planRemoval(root: string, deployed: boolean): RemovalPlan {
 	};
 }
 
-export function describePlan(plan: RemovalPlan): string[] {
+export function describePlan(plan: RemovalPlan): Array<string> {
 	const lines = plan.deletions.map((file) => `delete  ${file}`);
-	for (const edit of plan.edits)
+	for (const edit of plan.edits) {
 		lines.push(
 			`edit    ${edit.file} (blocks: ${edit.blockCount}, lines: ${edit.removedLineCount})`
 		);
-	if (plan.migration.kind === "delete")
+	}
+	if (plan.migration.kind === "delete") {
 		lines.push(`edit    ${JOURNAL_PATH} (drop ${MIGRATION_TAG})`);
-	else lines.push(`add     a core migration that drops the projects table`);
+	} else {
+		lines.push(`add     a core migration that drops the projects table`);
+	}
 	lines.push(`edit    ${PACKAGE_JSON_PATH} (drop "${PACKAGE_SCRIPT}")`);
 	return lines;
 }
 
-function run(root: string, args: readonly string[]): void {
+function run(root: string, args: ReadonlyArray<string>): void {
 	process.stdout.write(`\n$ pnpm ${args.join(" ")}\n`);
 	const result = spawnSync("pnpm", [...args], {
 		cwd: root,
 		stdio: "inherit",
 		timeout: COMMAND_TIMEOUT_MS,
 	});
-	if (result.error !== undefined) throw result.error;
-	if (result.status !== 0)
+	if (result.error !== undefined) {
+		throw result.error;
+	}
+	if (result.status !== 0) {
 		throw new CommandError(
 			`pnpm ${args.join(" ")} exited with ${String(result.status ?? result.signal)}. The example files are already removed; fix the error and rerun that command.`
 		);
+	}
 }
 
 export function applyRemoval(root: string, plan: RemovalPlan): void {
-	for (const file of plan.deletions)
+	for (const file of plan.deletions) {
 		rmSync(path.join(root, file), { recursive: true, force: true });
-	for (const edit of plan.edits)
+	}
+	for (const edit of plan.edits) {
 		writeFileSync(path.join(root, edit.file), edit.content);
+	}
 	writeFileSync(path.join(root, PACKAGE_JSON_PATH), plan.packageJson);
 	const formatted = [
 		...plan.edits.map((edit) => edit.file),
@@ -312,7 +343,7 @@ export function applyRemoval(root: string, plan: RemovalPlan): void {
 	}
 	// Astro sync runs the TanStack Router generator, rewriting routeTree.gen.ts.
 	run(root, ["exec", "astro", "sync"]);
-	if (plan.migration.kind === "drop")
+	if (plan.migration.kind === "drop") {
 		run(root, [
 			"exec",
 			"drizzle-kit",
@@ -322,6 +353,7 @@ export function applyRemoval(root: string, plan: RemovalPlan): void {
 			"--name",
 			"drop-example-projects",
 		]);
+	}
 	run(root, ["exec", "oxfmt", "--write", ...formatted]);
 }
 
@@ -337,15 +369,17 @@ async function removeExample(options: ExampleRemoveOptions): Promise<void> {
 	process.stdout.write(
 		"\nRemoved the Projects example. Run pnpm verify and pnpm test:e2e.\n"
 	);
-	if (plan.migration.kind === "delete")
+	if (plan.migration.kind === "delete") {
 		process.stdout.write(
 			"Local databases that applied the example keep an unused projects table until pnpm local:reset clears local state.\n"
 		);
+	}
 }
 
-if (isEntryPoint(import.meta.url))
+if (isEntryPoint(import.meta.url)) {
 	await runCli({
 		usage: EXAMPLE_REMOVE_USAGE,
 		parse: () => parseExampleRemoveOptions(process.argv.slice(2)),
 		run: removeExample,
 	});
+}

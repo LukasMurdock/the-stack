@@ -16,7 +16,7 @@ function normalizeErrorRecord(input: {
 }) {
 	return {
 		message: input.message ? input.message.slice(0, 2000) : null,
-		stack: input.stack ? input.stack.slice(0, 20000) : null,
+		stack: input.stack ? input.stack.slice(0, 20_000) : null,
 		fingerprint: input.fingerprint ? input.fingerprint.slice(0, 256) : null,
 	};
 }

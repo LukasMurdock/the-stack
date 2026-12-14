@@ -50,10 +50,10 @@ test("cancels past the bound instead of reading an unbounded body", async () => 
 });
 
 test("leaves bodies a handler read, or is reading, and bodiless requests alone", async () => {
-	const read = streamedRequest(1_000);
+	const read = streamedRequest(1000);
 	await read.request.arrayBuffer();
 	await discardUnreadBody(read.request);
-	const reading = streamedRequest(1_000);
+	const reading = streamedRequest(1000);
 	const reader = reading.request.body?.getReader();
 	await discardUnreadBody(reading.request);
 	assert.equal(reading.state.cancelled, false);

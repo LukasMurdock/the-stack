@@ -128,11 +128,13 @@ export const SECRETS_STORE_ID_UNPROVISIONED =
 // a value by accident.
 export const secretsStorePrefix = `${appName.toUpperCase().replaceAll(/[^A-Z0-9]+/g, "_")}_`;
 
-for (const name of productionSecretNames)
-	if (!SECRET_NAMES.some((known) => known === name))
+for (const name of productionSecretNames) {
+	if (!SECRET_NAMES.some((known) => known === name)) {
 		throw new Error(
 			`config/cloudflare.mjs: ${name} is not declared in src/contracts/secrets.ts.`
 		);
+	}
+}
 
 export const deploymentCloudflare = {
 	name: appName,

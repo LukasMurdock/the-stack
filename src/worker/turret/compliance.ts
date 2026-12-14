@@ -1,28 +1,33 @@
-import {
-	turretComplianceSchema,
-	type TurretCompliance,
-} from "../../contracts/turret-policy";
+import { turretComplianceSchema } from "../../contracts/turret-policy";
+import type { TurretCompliance } from "../../contracts/turret-policy";
 
-type KVNamespaceRead = {
-	get(key: string, type: "json"): Promise<unknown>;
-};
+type JsonValue =
+	| string
+	| number
+	| boolean
+	| null
+	| ReadonlyArray<JsonValue>
+	| { readonly [key: string]: JsonValue | undefined };
 
-type KVNamespaceWrite = KVNamespaceRead & {
-	put(key: string, value: string): Promise<void>;
-};
+type KVNamespaceRead = Pick<KVNamespace, "get">;
+type KVNamespaceWrite = Pick<KVNamespace, "get" | "put">;
 
 const COMPLIANCE_KEY = "cfg:compliance:active";
 
-function normalizeTurretCompliance(input: unknown): TurretCompliance {
+function normalizeTurretCompliance(
+	input: JsonValue | undefined
+): TurretCompliance {
 	const parsed = turretComplianceSchema.safeParse(input);
-	if (parsed.success) return parsed.data;
+	if (parsed.success) {
+		return parsed.data;
+	}
 	return turretComplianceSchema.parse({});
 }
 
 async function readTurretCompliance(env: {
 	TURRET_CFG: KVNamespaceRead;
 }): Promise<TurretCompliance> {
-	const raw = await env.TURRET_CFG.get(COMPLIANCE_KEY, "json");
+	const raw = await env.TURRET_CFG.get<JsonValue>(COMPLIANCE_KEY, "json");
 	return normalizeTurretCompliance(raw);
 }
 

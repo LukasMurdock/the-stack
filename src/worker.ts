@@ -1,6 +1,7 @@
 import handler from "@astrojs/cloudflare/entrypoints/server";
 
-import apiWorker, { type WorkerEnv } from "./worker/index";
+import apiWorker from "./worker/index";
+import type { WorkerEnv } from "./worker/index";
 import { observePageRequest } from "./worker/observability/page";
 import { discardUnreadBody } from "./worker/http/unread-body";
 import { redirectToAppUrl } from "./worker/http/redirect-hosts";
@@ -35,7 +36,9 @@ function route(
 	ctx: ExecutionContext
 ): Promise<Response> {
 	const redirect = redirectToAppUrl(request, env);
-	if (redirect) return Promise.resolve(redirect);
+	if (redirect) {
+		return Promise.resolve(redirect);
+	}
 
 	const url = new URL(request.url);
 	const p = url.pathname;

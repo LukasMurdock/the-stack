@@ -38,7 +38,9 @@ export function useSignInLink() {
 			? signInLinkCopy.emailUnavailable(email.reason)
 			: null;
 	function request(target: SignInLinkTarget) {
-		if (!window.confirm(signInLinkCopy.confirm(target.email))) return;
+		if (!window.confirm(signInLinkCopy.confirm(target.email))) {
+			return;
+		}
 		send.reset();
 		send.mutate(target);
 	}

@@ -1,13 +1,12 @@
-import { execFileSync } from "node:child_process";
 import { expect, test } from "@playwright/test";
-import { z } from "zod";
-import { e2ePaths } from "../../scripts/testing/e2e.ts";
+import type { Page } from "@playwright/test";
 import { createdUserResponseSchema } from "../../src/contracts/admin-users";
+import { readEmailedResetLink } from "./local-state";
 
 const fixturePassword = "Browser-test-password-123!";
 
 async function signIn(
-	page: import("@playwright/test").Page,
+	page: Page,
 	credential: { email: string; password: string }
 ) {
 	await page.goto("/app/login");
@@ -82,44 +81,6 @@ test("an administrator creates a user who signs in with the starting password", 
 	await context.close();
 });
 
-// Browser runs send no real email; the log-only transport writes the link to
-// the server log. The same link is rebuilt from the reset token Better Auth
-// stored in this run's local D1 (auth_storage, its secondary storage).
-const d1OutputSchema = z
-	.array(z.object({ results: z.array(z.object({ key: z.string() })) }))
-	.length(1);
-const RESET_TOKEN_KEY_PREFIX = "verification:reset-password:";
-
-// userId comes from the server's create-user response (Better Auth's
-// alphanumeric ids), so it is safe to inline into the SQL text.
-function emailedResetLink(userId: string, baseURL: string): string {
-	const paths = e2ePaths(Number(process.env.STACK_E2E_PORT));
-	const output = execFileSync(
-		"pnpm",
-		[
-			"exec",
-			"wrangler",
-			"d1",
-			"execute",
-			"CORE_DB",
-			"--local",
-			"--json",
-			"--config",
-			paths.config,
-			"--persist-to",
-			paths.state,
-			"--command",
-			`select key from auth_storage where key like '${RESET_TOKEN_KEY_PREFIX}%' and json_extract(value, '$.value') = '${userId}'`,
-		],
-		{ encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }
-	);
-	const [result] = d1OutputSchema.parse(JSON.parse(output));
-	expect(result.results).toHaveLength(1);
-	const token = result.results[0].key.slice(RESET_TOKEN_KEY_PREFIX.length);
-	const callback = encodeURIComponent(`${baseURL}/app/reset-password`);
-	return `/api/auth/reset-password/${token}?callbackURL=${callback}`;
-}
-
 test("an administrator emails a sign-in link that lets the person set a password and sign in", async ({
 	page,
 	browser,
@@ -144,7 +105,7 @@ test("an administrator emails a sign-in link that lets the person set a password
 	const { user } = createdUserResponseSchema.parse(await response.json());
 
 	await page.goto("/app/ts_admin/users");
-	const confirmations: string[] = [];
+	const confirmations: Array<string> = [];
 	page.on("dialog", async (dialog) => {
 		confirmations.push(dialog.message());
 		await dialog.accept();
@@ -159,7 +120,7 @@ test("an administrator emails a sign-in link that lets the person set a password
 	expect(confirmations).toEqual([
 		`Email ${email} a link to set their password and sign in?`,
 	]);
-	const link = emailedResetLink(user.id, String(baseURL));
+	const link = readEmailedResetLink(user.id, String(baseURL));
 
 	// The user's own page offers the same action; a second link inside the
 	// cooldown is refused with the wait.

@@ -19,24 +19,32 @@ test("stopped capture cannot publish a late initialization or clear its replacem
 		["window", dom.window],
 		["document", dom.window.document],
 		["sessionStorage", dom.window.sessionStorage],
-	] as const)
+	] as const) {
 		Object.defineProperty(globalThis, key, { value, configurable: true });
+	}
 	t.after(() => {
 		clearTurretContext("replacement");
 		dom.window.close();
 		for (const [key, descriptor] of descriptors) {
-			if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-			else Reflect.deleteProperty(globalThis, key);
+			if (descriptor) {
+				Object.defineProperty(globalThis, key, descriptor);
+			} else {
+				Reflect.deleteProperty(globalThis, key);
+			}
 		}
 	});
 	const started = Promise.withResolvers<void>();
 	const response = Promise.withResolvers<Response>();
 	let signal: AbortSignal | null | undefined;
-	t.mock.method(globalThis, "fetch", (_url: unknown, init?: RequestInit) => {
-		signal = init?.signal;
-		started.resolve();
-		return response.promise;
-	});
+	t.mock.method(
+		globalThis,
+		"fetch",
+		(_url: string | URL | Request, init?: RequestInit) => {
+			signal = init?.signal;
+			started.resolve();
+			return response.promise;
+		}
+	);
 	const capture = createTurretSession();
 	await started.promise;
 	await capture.stop();
@@ -44,18 +52,20 @@ test("stopped capture cannot publish a late initialization or clear its replacem
 	setTurretContext({
 		sessionId: "replacement",
 		uploadToken: "replacement-token",
-		expiresAt: Date.now() + 60000,
+		expiresAt: Date.now() + 60_000,
 	});
 	response.resolve(
 		Response.json({
 			session_id: "old",
 			upload_token: "old-token",
-			upload_expires_at: Date.now() + 60000,
+			upload_expires_at: Date.now() + 60_000,
 			policy_version: "1",
 			rrweb: {},
 		})
 	);
-	await new Promise<void>((resolve) => setImmediate(resolve));
+	await new Promise<void>((resolve) => {
+		setImmediate(resolve);
+	});
 	assert.equal(getTurretContext()?.sessionId, "replacement");
 	await capture.stop();
 	assert.equal(getTurretContext()?.sessionId, "replacement");
@@ -73,13 +83,17 @@ test("shared capture lifecycle cancels pending initialization on identity replac
 		["window", dom.window],
 		["document", dom.window.document],
 		["sessionStorage", dom.window.sessionStorage],
-	] as const)
+	] as const) {
 		Object.defineProperty(globalThis, key, { value, configurable: true });
+	}
 	t.after(() => {
 		dom.window.close();
 		for (const [key, descriptor] of descriptors) {
-			if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-			else Reflect.deleteProperty(globalThis, key);
+			if (descriptor) {
+				Object.defineProperty(globalThis, key, descriptor);
+			} else {
+				Reflect.deleteProperty(globalThis, key);
+			}
 		}
 	});
 	type State = {
@@ -88,17 +102,21 @@ test("shared capture lifecycle cancels pending initialization on identity replac
 		error: unknown;
 	};
 	let listener: ((state: State) => void) | undefined;
-	const requests: {
+	const requests: Array<{
 		signal: AbortSignal | null | undefined;
 		response: ReturnType<typeof Promise.withResolvers<Response>>;
-	}[] = [];
+	}> = [];
 	let started = Promise.withResolvers<void>();
-	t.mock.method(globalThis, "fetch", (_url: unknown, init?: RequestInit) => {
-		const response = Promise.withResolvers<Response>();
-		requests.push({ signal: init?.signal, response });
-		started.resolve();
-		return response.promise;
-	});
+	t.mock.method(
+		globalThis,
+		"fetch",
+		(_url: string | URL | Request, init?: RequestInit) => {
+			const response = Promise.withResolvers<Response>();
+			requests.push({ signal: init?.signal, response });
+			started.resolve();
+			return response.promise;
+		}
+	);
 	const dispose = observeTurretCapture({
 		subscribe(callback) {
 			listener = callback;
@@ -107,7 +125,7 @@ test("shared capture lifecycle cancels pending initialization on identity replac
 			};
 		},
 	});
-	function identity(id: string | null, error: unknown = null) {
+	function identity(id: string | null, error: Error | null = null) {
 		listener?.({
 			data: id ? { user: { id } } : null,
 			isPending: false,
@@ -127,7 +145,9 @@ test("shared capture lifecycle cancels pending initialization on identity replac
 	// Changes while a lazy import is pending must never start a stale recorder.
 	identity("third");
 	identity(null);
-	await new Promise<void>((resolve) => setImmediate(resolve));
+	await new Promise<void>((resolve) => {
+		setImmediate(resolve);
+	});
 	assert.equal(requests.length, 2);
 	started = Promise.withResolvers<void>();
 	identity("fourth");
@@ -135,17 +155,20 @@ test("shared capture lifecycle cancels pending initialization on identity replac
 	dispose();
 	assert.equal(listener, undefined);
 	assert.equal(requests[2].signal?.aborted, true);
-	for (const { response } of requests)
+	for (const { response } of requests) {
 		response.resolve(
 			Response.json({
 				session_id: "stale",
 				upload_token: "stale",
-				upload_expires_at: Date.now() + 60000,
+				upload_expires_at: Date.now() + 60_000,
 				policy_version: "1",
 				rrweb: {},
 			})
 		);
-	await new Promise<void>((resolve) => setImmediate(resolve));
+	}
+	await new Promise<void>((resolve) => {
+		setImmediate(resolve);
+	});
 	assert.equal(getTurretContext(), null);
 });
 

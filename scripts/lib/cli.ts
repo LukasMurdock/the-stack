@@ -4,7 +4,9 @@
 
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
+import { parseArgs } from "node:util";
+import type { ParseArgsOptionsConfig } from "node:util";
+import { z } from "zod";
 
 export const EXIT_CODE_FAILURE = 1;
 export const EXIT_CODE_USAGE = 2;
@@ -22,7 +24,7 @@ export type Command<Options> =
 
 type ParsedCommandLine<Config extends ParseArgsOptionsConfig> = ReturnType<
 	typeof parseArgs<{
-		args: string[];
+		args: Array<string>;
 		options: Config;
 		allowPositionals: true;
 		strict: true;
@@ -32,7 +34,7 @@ type ParsedCommandLine<Config extends ParseArgsOptionsConfig> = ReturnType<
 // node:util parseArgs in strict mode: unknown flags, missing values and
 // values given to boolean flags are usage errors rather than ignored.
 export function parseCommandLine<Config extends ParseArgsOptionsConfig>(
-	argv: readonly string[],
+	argv: ReadonlyArray<string>,
 	options: Config
 ): ParsedCommandLine<Config> {
 	try {
@@ -45,8 +47,9 @@ export function parseCommandLine<Config extends ParseArgsOptionsConfig>(
 	} catch (error: unknown) {
 		if (error instanceof TypeError && "code" in error) {
 			const code = String(error.code);
-			if (code.startsWith("ERR_PARSE_ARGS_"))
+			if (code.startsWith("ERR_PARSE_ARGS_")) {
 				throw new UsageError(error.message);
+			}
 		}
 		throw error;
 	}
@@ -64,19 +67,22 @@ export function parseBoundedInteger(
 	value: string,
 	bounds: IntegerBounds
 ): number {
-	if (!/^\d+$/.test(value))
+	if (!/^\d+$/.test(value)) {
 		throw new UsageError(
 			`${bounds.name} must be a whole number, got "${value}".`
 		);
+	}
 	const parsed = Number(value);
-	if (parsed < bounds.min)
+	if (parsed < bounds.min) {
 		throw new UsageError(
 			`${bounds.name} must be at least ${bounds.min}, got ${value}.`
 		);
-	if (parsed > bounds.max)
+	}
+	if (parsed > bounds.max) {
 		throw new UsageError(
 			`${bounds.name} must be at most ${bounds.max}, got ${value}.`
 		);
+	}
 	return parsed;
 }
 
@@ -84,7 +90,9 @@ export function parseBoundedInteger(
 // from a test does not run the command.
 export function isEntryPoint(moduleUrl: string): boolean {
 	const script = process.argv[1];
-	if (script === undefined) return false;
+	if (script === undefined) {
+		return false;
+	}
 	return realpathSync(script) === realpathSync(fileURLToPath(moduleUrl));
 }
 
@@ -110,25 +118,26 @@ export async function runCli<Options>(
 	}
 }
 
-function reportFailure(error: unknown, usage: string): void {
-	if (error instanceof UsageError) {
-		process.stderr.write(`${error.message}\n\n${usage}\n`);
+function reportFailure(cause: unknown, usage: string): void {
+	if (cause instanceof UsageError) {
+		process.stderr.write(`${cause.message}\n\n${usage}\n`);
 		process.exitCode = EXIT_CODE_USAGE;
 		return;
 	}
 	process.exitCode = EXIT_CODE_FAILURE;
-	if (error instanceof CommandError) {
-		process.stderr.write(`\n${error.message}\n`);
-	} else if (error instanceof Error) {
-		process.stderr.write(`\n${error.stack ?? error.message}\n`);
+	if (cause instanceof CommandError) {
+		process.stderr.write(`\n${cause.message}\n`);
+	} else if (cause instanceof Error) {
+		process.stderr.write(`\n${cause.stack ?? cause.message}\n`);
 	} else {
-		process.stderr.write(`\n${String(error)}\n`);
+		process.stderr.write(`\n${String(cause)}\n`);
 	}
 }
 
+const errorCodeSchema = z.object({ code: z.string() });
+
 // Node's errors carry a string `code` (ENOENT, ESRCH, ETIMEDOUT).
-export function errorCode(error: unknown): string | undefined {
-	if (typeof error !== "object" || error === null) return undefined;
-	if (!("code" in error)) return undefined;
-	return typeof error.code === "string" ? error.code : undefined;
+export function errorCode(cause: unknown): string | undefined {
+	const parsed = errorCodeSchema.safeParse(cause);
+	return parsed.success ? parsed.data.code : undefined;
 }

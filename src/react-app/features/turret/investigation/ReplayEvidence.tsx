@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useMemo, useState, type RefObject } from "react";
+import { useMemo, useState } from "react";
+import type { RefObject } from "react";
 
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -28,10 +29,27 @@ import {
 	REPLAY_LEAD_MS,
 	buildInvestigationTimeline,
 	nearbyWindow,
-	type InvestigationFocus,
 } from "./timeline";
+import type { InvestigationFocus } from "./timeline";
 
 type TimelineScope = "nearby" | "session";
+
+function replayStatusText(
+	status: ReturnType<typeof useReplayPlayer>["status"],
+	ready: boolean,
+	focusLabel: string
+): string | null {
+	if (status.state === "loading") {
+		return `Loading replay… ${status.loaded}/${status.total}`;
+	}
+	if (status.state === "error") {
+		return `Failed to load replay: ${status.message}`;
+	}
+	if (ready) {
+		return `Positioned ${REPLAY_LEAD_MS / 1000}s before the ${focusLabel}. Use Jump in the timeline to move to other evidence.`;
+	}
+	return null;
+}
 
 // The embedded player for a replay session, with a link to the full replay
 // session page at the current start position.
@@ -57,7 +75,7 @@ export function ReplayCard({
 					<CardTitle>Replay</CardTitle>
 					<Link
 						to="/ts_admin/turret/replay-sessions/$sessionId"
-						params={{ sessionId: sessionId }}
+						params={{ sessionId }}
 						search={{ t: startTs }}
 						className={buttonVariants({
 							variant: "outline",
@@ -70,13 +88,7 @@ export function ReplayCard({
 			</CardHeader>
 			<CardContent>
 				<div className="text-xs text-muted-foreground">
-					{status.state === "loading"
-						? `Loading replay… ${status.loaded}/${status.total}`
-						: status.state === "error"
-							? `Failed to load replay: ${status.message}`
-							: ready
-								? `Positioned ${REPLAY_LEAD_MS / 1000}s before the ${focusLabel}. Use Jump in the timeline to move to other evidence.`
-								: null}
+					{replayStatusText(status, ready, focusLabel)}
 				</div>
 				<div
 					ref={playerHostRef}
@@ -87,6 +99,43 @@ export function ReplayCard({
 	);
 }
 
+function TimelineNotices(props: {
+	linkError: string | null;
+	failed: Array<string>;
+	replayReady: boolean;
+	requestsTruncated: boolean;
+	spansTruncated: boolean;
+}) {
+	return (
+		<>
+			{props.linkError ? (
+				<div className="text-sm text-destructive">
+					Couldn&apos;t link the report: {props.linkError}
+				</div>
+			) : null}
+			{props.failed.length > 0 ? (
+				<div className="text-sm text-destructive">
+					Failed to load {props.failed.join(", ")}. The timeline is
+					incomplete.
+				</div>
+			) : null}
+			{!props.replayReady ? (
+				<div className="text-xs text-muted-foreground">
+					Console output appears once the replay loads.
+				</div>
+			) : null}
+			{props.requestsTruncated || props.spansTruncated ? (
+				<div className="text-xs text-muted-foreground">
+					{props.requestsTruncated
+						? `Showing the first ${turretBreadcrumbPageDefaults.limit} requests in this range. `
+						: ""}
+					{props.spansTruncated ? "Some D1 spans are not shown." : ""}
+				</div>
+			) : null}
+		</>
+	);
+}
+
 // Merges the replay session's requests, console output, errors, and reports
 // around the focused evidence. Reports here can be linked to the issue.
 export function SessionTimeline(props: {
@@ -94,7 +143,7 @@ export function SessionTimeline(props: {
 	focus: InvestigationFocus;
 	fingerprint: string;
 	matchedRequestId: string | null;
-	consoleItems: ReplayConsoleItem[];
+	consoleItems: Array<ReplayConsoleItem>;
 	replay: { ready: boolean; onJump: (ts: number) => void };
 }) {
 	const queryClient = useQueryClient();
@@ -149,15 +198,56 @@ export function SessionTimeline(props: {
 		errorsQuery.isLoading ||
 		feedbackQuery.isLoading ||
 		breadcrumbsQuery.isLoading;
-	const failed = [
-		errorsQuery.isError && "errors",
-		feedbackQuery.isError && "feedback",
-		breadcrumbsQuery.isError && "requests",
-		spansQuery.isError && "D1 spans",
-	].filter(Boolean);
+	const failed: Array<string> = [];
+	if (errorsQuery.isError) {
+		failed.push("errors");
+	}
+	if (feedbackQuery.isError) {
+		failed.push("feedback");
+	}
+	if (breadcrumbsQuery.isError) {
+		failed.push("requests");
+	}
+	if (spansQuery.isError) {
+		failed.push("D1 spans");
+	}
 	const requestsTruncated =
 		(breadcrumbsQuery.data?.breadcrumbs.length ?? 0) >=
 		turretBreadcrumbPageDefaults.limit;
+	const spansTruncated = Boolean(spansQuery.data?.hasMore);
+
+	let timelineContent = (
+		<InvestigationTimeline
+			entries={entries}
+			focus={props.focus}
+			fingerprint={props.fingerprint}
+			matchedRequestId={props.matchedRequestId}
+			spansByBreadcrumbId={spansQuery.data?.spansByBreadcrumbId ?? {}}
+			replay={props.replay}
+			linkReport={{
+				pending: linkMutation.isPending,
+				onLink: (feedbackId) =>
+					linkMutation.mutate({
+						action: "link",
+						feedbackId,
+						issueFingerprint: props.fingerprint,
+					}),
+			}}
+		/>
+	);
+	if (loading) {
+		timelineContent = (
+			<div className="text-sm text-muted-foreground">
+				Loading timeline…
+			</div>
+		);
+	} else if (entries.length === 0) {
+		timelineContent = (
+			<div className="text-sm text-muted-foreground">
+				Nothing recorded in this range.
+			</div>
+		);
+	}
 
 	return (
 		<Card>
@@ -197,61 +287,16 @@ export function SessionTimeline(props: {
 				</div>
 			</CardHeader>
 			<CardContent className="space-y-3">
-				{linkMutation.isError ? (
-					<div className="text-sm text-destructive">
-						Couldn't link the report: {linkMutation.error.message}
-					</div>
-				) : null}
-				{failed.length > 0 ? (
-					<div className="text-sm text-destructive">
-						Failed to load {failed.join(", ")}. The timeline is
-						incomplete.
-					</div>
-				) : null}
-				{!props.replay.ready ? (
-					<div className="text-xs text-muted-foreground">
-						Console output appears once the replay loads.
-					</div>
-				) : null}
-				{requestsTruncated || spansQuery.data?.hasMore ? (
-					<div className="text-xs text-muted-foreground">
-						{requestsTruncated
-							? `Showing the first ${turretBreadcrumbPageDefaults.limit} requests in this range. `
-							: ""}
-						{spansQuery.data?.hasMore
-							? "Some D1 spans are not shown."
-							: ""}
-					</div>
-				) : null}
-				{loading ? (
-					<div className="text-sm text-muted-foreground">
-						Loading timeline…
-					</div>
-				) : entries.length === 0 ? (
-					<div className="text-sm text-muted-foreground">
-						Nothing recorded in this range.
-					</div>
-				) : (
-					<InvestigationTimeline
-						entries={entries}
-						focus={props.focus}
-						fingerprint={props.fingerprint}
-						matchedRequestId={props.matchedRequestId}
-						spansByBreadcrumbId={
-							spansQuery.data?.spansByBreadcrumbId ?? {}
-						}
-						replay={props.replay}
-						linkReport={{
-							pending: linkMutation.isPending,
-							onLink: (feedbackId) =>
-								linkMutation.mutate({
-									action: "link",
-									feedbackId,
-									issueFingerprint: props.fingerprint,
-								}),
-						}}
-					/>
-				)}
+				<TimelineNotices
+					linkError={
+						linkMutation.isError ? linkMutation.error.message : null
+					}
+					failed={failed}
+					replayReady={props.replay.ready}
+					requestsTruncated={requestsTruncated}
+					spansTruncated={spansTruncated}
+				/>
+				{timelineContent}
 			</CardContent>
 		</Card>
 	);

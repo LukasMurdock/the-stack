@@ -7,6 +7,20 @@ import { renderInvestigationMarkdown } from "./exportMarkdown";
 
 type ExportState = "idle" | "working" | "copied" | "downloaded" | "failed";
 
+function exportStatusMessage(state: ExportState): string {
+	switch (state) {
+		case "copied":
+			return "Copied the investigation as Markdown.";
+		case "downloaded":
+			return "Downloaded the investigation.";
+		case "failed":
+			return "Couldn't export the investigation.";
+		case "idle":
+		case "working":
+			return "";
+	}
+}
+
 // Exports the current investigation: Markdown for a ticket or coding agent,
 // JSON for tools. Both are observed facts with links back to the evidence.
 export function ExportInvestigation(props: {
@@ -36,7 +50,7 @@ export function ExportInvestigation(props: {
 			);
 			const link = document.createElement("a");
 			link.href = url;
-			link.download = `turret-${props.fingerprint.replace(/[^a-zA-Z0-9-]+/g, "-").slice(0, 60)}.json`;
+			link.download = `turret-${props.fingerprint.replaceAll(/[^a-zA-Z0-9-]+/g, "-").slice(0, 60)}.json`;
 			link.click();
 			URL.revokeObjectURL(url);
 			setState("downloaded");
@@ -64,13 +78,7 @@ export function ExportInvestigation(props: {
 				Download JSON
 			</Button>
 			<span role="status" className="text-xs text-muted-foreground">
-				{state === "copied"
-					? "Copied the investigation as Markdown."
-					: state === "downloaded"
-						? "Downloaded the investigation."
-						: state === "failed"
-							? "Couldn't export the investigation."
-							: ""}
+				{exportStatusMessage(state)}
 			</span>
 		</div>
 	);

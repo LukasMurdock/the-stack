@@ -20,7 +20,9 @@ export async function serveHashedAsset(
 	assets: Fetcher
 ): Promise<Response> {
 	const response = await assets.fetch(request);
-	if (!response.ok && response.status !== 304) return response;
+	if (!response.ok && response.status !== 304) {
+		return response;
+	}
 	const cached = new Response(response.body, response);
 	cached.headers.set("cache-control", HASHED_ASSET_CACHE_CONTROL);
 	return cached;

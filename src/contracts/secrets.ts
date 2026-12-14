@@ -64,7 +64,7 @@ export const workerSecrets = {
 
 export type SecretName = keyof typeof workerSecrets;
 
-export const SECRET_NAMES: readonly SecretName[] = [
+export const SECRET_NAMES: ReadonlyArray<SecretName> = [
 	"BETTER_AUTH_SECRET",
 	"BOOTSTRAP_SECRET",
 	"TURRET_SIGNING_KEY",
@@ -77,7 +77,7 @@ export function isSecretName(name: string): name is SecretName {
 	return Object.hasOwn(workerSecrets, name);
 }
 
-export function requiredSecretNames(): readonly SecretName[] {
+export function requiredSecretNames(): ReadonlyArray<SecretName> {
 	return SECRET_NAMES.filter(
 		(name) => workerSecrets[name].requirement === "required"
 	);

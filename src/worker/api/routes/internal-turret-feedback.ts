@@ -1,7 +1,7 @@
 import { literalContains } from "../../../bindings/d1/literal-search";
 import { insertionOrder } from "../../../bindings/d1/insertion-order";
-import { and, count, desc, eq, gte, lt, sql, type SQL } from "drizzle-orm";
-import { playableReplay } from "../../turret/retention";
+import { and, count, desc, eq, gte, lt, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import {
 	turretIssueFeedback,
 	turretUserFeedback,
@@ -28,103 +28,28 @@ import { turretListPageSchema } from "../../../contracts/turret-pagination";
 import type { Bindings } from "../../index";
 import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
 import {
-	turretFeedbackKindSchema,
-	turretFeedbackStatusSchema,
-} from "../../../contracts/turret";
-import {
 	adminErrorResponseSchema,
 	adminErrorResponses,
 	requireInternalTurretAdmin,
 } from "./_shared/admin-auth";
+import {
+	FeedbackInboxResponseSchema,
+	FeedbackIssueLinkResponseSchema,
+	FeedbackItemSchema,
+	FeedbackKindSchema,
+	FeedbackListResponseSchema,
+	FeedbackStatusSchema,
+	feedbackNotFound,
+	feedbackProjection,
+} from "./_shared/turret-feedback-schemas";
 
 const internalTurretFeedbackApp = new OpenAPIHono<{ Bindings: Bindings }>({
 	defaultHook: validationHook,
 });
 internalTurretFeedbackApp.onError(operationErrorHandler);
 
-const FeedbackStatusSchema = turretFeedbackStatusSchema;
-const FeedbackKindSchema = turretFeedbackKindSchema;
-
-const FeedbackItemSchema = z
-	.object({
-		id: z.string(),
-		sessionId: z.string(),
-		userId: z.string(),
-		userEmail: z.string().nullable(),
-		ts: z.number(),
-		url: z.string().nullable(),
-		kind: FeedbackKindSchema,
-		message: z.string(),
-		contact: z.string().nullable(),
-		status: FeedbackStatusSchema,
-		// A report outlives its replay, so each says whether there's one to watch.
-		replayAvailable: z.boolean(),
-		// The issue this report is evidence for, if any.
-		issueFingerprint: z.string().nullable(),
-		createdAt: z.number(),
-		updatedAt: z.number(),
-	})
-	.openapi("TurretFeedbackItem");
-
-// Dates are deliberately milliseconds on this API. SQL expressions bypass the
-// table's Date decoder; all readers share this explicit public projection.
-const feedbackProjection = (now: number) =>
-	({
-		id: turretUserFeedback.id,
-		sessionId: turretUserFeedback.sessionId,
-		userId: turretUserFeedback.userId,
-		userEmail: turretUserFeedback.userEmail,
-		ts: sql<number>`${turretUserFeedback.ts}`,
-		url: turretUserFeedback.url,
-		kind: turretUserFeedback.kind,
-		message: turretUserFeedback.message,
-		contact: turretUserFeedback.contact,
-		status: turretUserFeedback.status,
-		issueFingerprint: sql<string | null>`(
-		SELECT ${turretIssueFeedback.fingerprint} FROM ${turretIssueFeedback}
-		WHERE ${turretIssueFeedback.feedbackId} = ${turretUserFeedback.id}
-	)`,
-		createdAt: sql<number>`${turretUserFeedback.createdAt}`,
-		updatedAt: sql<number>`${turretUserFeedback.updatedAt}`,
-		replayAvailable:
-			sql`${playableReplay("turret_user_feedback.session_id", now)}`.mapWith(
-				Boolean
-			),
-	}) satisfies Record<keyof z.infer<typeof FeedbackItemSchema>, unknown>;
-
 // Bounds the reports listed on one issue page; links beyond it still count.
 const ISSUE_REPORTS_MAX = 200;
-
-const FeedbackIssueLinkResponseSchema = z
-	.object({ issueFingerprint: z.string() })
-	.openapi("TurretFeedbackIssueLink");
-
-const feedbackNotFound = {
-	404: {
-		description: "Feedback or issue not found",
-		content: {
-			"application/json": { schema: adminErrorResponseSchema },
-		},
-	},
-};
-
-const FeedbackListResponseSchema = z
-	.object({
-		feedback: z.array(FeedbackItemSchema),
-		limit: z.number(),
-		offset: z.number(),
-	})
-	.openapi("TurretFeedbackListResponse");
-
-// The list, and how many reports match its filters in each status, for the
-// inbox's tabs.
-const FeedbackInboxResponseSchema = FeedbackListResponseSchema.extend({
-	counts: z.object({
-		open: z.number(),
-		triaged: z.number(),
-		resolved: z.number(),
-	}),
-}).openapi("TurretFeedbackInboxResponse");
 
 internalTurretFeedbackApp.get(
 	"/internal/turret/session/:id/feedback",
@@ -189,18 +114,27 @@ export const routes = internalTurretFeedbackApp
 			const q = (qv.q ?? "").trim();
 
 			const table = turretUserFeedback;
-			const filters: SQL[] = [
+			const filters: Array<SQL> = [
 				gte(table.ts, new Date(fromMs)),
 				lt(table.ts, new Date(toMs)),
 			];
-			if (qv.id) filters.push(eq(table.id, qv.id));
-			if (kind) filters.push(eq(table.kind, kind));
-			if (sessionId) filters.push(eq(table.sessionId, sessionId));
-			if (userId) filters.push(eq(table.userId, userId));
-			if (q)
+			if (qv.id) {
+				filters.push(eq(table.id, qv.id));
+			}
+			if (kind) {
+				filters.push(eq(table.kind, kind));
+			}
+			if (sessionId) {
+				filters.push(eq(table.sessionId, sessionId));
+			}
+			if (userId) {
+				filters.push(eq(table.userId, userId));
+			}
+			if (q) {
 				filters.push(
 					sql`(${literalContains(table.message, q)} OR ${literalContains(table.url, q)} OR ${literalContains(table.userEmail, q)})`
 				);
+			}
 			const db = makeTurretDb(env.TURRET_DB);
 			const [rows, totals] = await Promise.all([
 				db
@@ -284,8 +218,9 @@ export const routes = internalTurretFeedbackApp
 					makeTurretDb(env.TURRET_DB),
 					sessionId
 				))
-			)
+			) {
 				return c.json({ error: "Not Found" }, 404);
+			}
 			const rows = FeedbackItemSchema.array().parse(
 				await makeTurretDb(env.TURRET_DB)
 					.select(feedbackProjection(Date.now()))
@@ -401,7 +336,9 @@ export const routes = internalTurretFeedbackApp
 				makeTurretDb(c.env.TURRET_DB),
 				{ feedbackId: id, fingerprint, promote: true, now: Date.now() }
 			);
-			if (!linked) return c.json({ error: "Not Found" }, 404);
+			if (!linked) {
+				return c.json({ error: "Not Found" }, 404);
+			}
 			return c.json({ issueFingerprint: fingerprint }, 200);
 		}
 	)
@@ -451,7 +388,9 @@ export const routes = internalTurretFeedbackApp
 					now: Date.now(),
 				}
 			);
-			if (!linked) return c.json({ error: "Not Found" }, 404);
+			if (!linked) {
+				return c.json({ error: "Not Found" }, 404);
+			}
 			return c.json({ issueFingerprint }, 200);
 		}
 	)

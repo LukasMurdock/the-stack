@@ -8,7 +8,8 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { uiCopy } from "./copy";
-import { visibleItems, type OverflowItem } from "./overflowItems";
+import { visibleItems } from "./overflowItems";
+import type { OverflowItem } from "./overflowItems";
 
 // The ⋯ menu: secondary and rare actions, so the screen keeps one primary.
 // Renders nothing when no action remains.
@@ -16,11 +17,13 @@ export function OverflowMenu({
 	items,
 	label = uiCopy.more,
 }: {
-	items: readonly OverflowItem[];
+	items: ReadonlyArray<OverflowItem>;
 	label?: string;
 }) {
 	const shown = visibleItems(items);
-	if (shown.length === 0) return null;
+	if (shown.length === 0) {
+		return null;
+	}
 	return (
 		<DropdownMenu>
 			<DropdownMenuTrigger

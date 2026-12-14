@@ -2,9 +2,9 @@ import type { RouteLabel } from "./route-label";
 
 export type MetricsBinding = {
 	writeDataPoint(point: {
-		indexes: string[];
-		blobs: string[];
-		doubles: number[];
+		indexes: Array<string>;
+		blobs: Array<string>;
+		doubles: Array<number>;
 	}): void;
 };
 
@@ -60,7 +60,9 @@ export function recordOperation(args: {
 }): void {
 	try {
 		const binding = args.env.TURRET_METRICS;
-		if (!binding) return;
+		if (!binding) {
+			return;
+		}
 		const environment = args.env.APP_ENV ?? "unknown";
 		const blobs = {
 			schemaVersion: OPERATION_METRIC_VERSION,
@@ -86,6 +88,7 @@ export function recordOperation(args: {
 		});
 	} catch (error) {
 		// A telemetry failure must never change the application response.
+		// oxlint-disable-next-line no-console -- telemetry fallback observed by Cloudflare logs and tests
 		console.error(
 			{
 				action: "observability.metrics_failed",

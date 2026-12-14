@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { healthQueryOptions } from "../../queries/healthQuery";
 import {
 	Link,
@@ -21,16 +22,81 @@ import {
 	FieldError,
 } from "@/components/ui/field";
 
+const loginSearchSchema = z.object({
+	redirect: z.string().optional().catch(undefined),
+});
+
 const Route = createFileRoute("/_public/login")({
-	validateSearch: (s: Record<string, unknown>) => {
-		const redirect =
-			typeof s.redirect === "string" ? s.redirect : undefined;
-		return {
-			...(redirect ? { redirect } : {}),
-		};
-	},
+	validateSearch: loginSearchSchema,
 	component: LoginPage,
 });
+
+function describeAuthPolicy(args: {
+	isError: boolean;
+	isSuccess: boolean;
+	selfSignUpEnabled: boolean;
+}): string {
+	if (args.isError) {
+		return "Could not load sign-up policy. You can still sign in.";
+	}
+	if (args.isSuccess && args.selfSignUpEnabled) {
+		return "Self-service sign-up is enabled in this environment.";
+	}
+	if (args.isSuccess) {
+		return "Self-service sign-up is disabled. Accounts are created by admin bootstrap.";
+	}
+	return "Checking auth policy for this environment...";
+}
+
+function submitButtonLabel(
+	isSubmitting: boolean,
+	mode: "sign-in" | "sign-up"
+): string {
+	if (isSubmitting) {
+		return "Working...";
+	}
+	return mode === "sign-in" ? "Sign in" : "Create account";
+}
+
+function SignedInNotice(props: {
+	email: string;
+	redirectTarget: string | null;
+	onContinue: () => void;
+	onGoHome: () => void;
+	onSignOut: () => Promise<void>;
+}) {
+	return (
+		<section className="space-y-4">
+			<div className="space-y-1">
+				<h1 className="text-2xl font-semibold tracking-tight">
+					You are signed in
+				</h1>
+				<p className="text-sm text-muted-foreground">{props.email}</p>
+			</div>
+			<div className="flex flex-wrap items-center gap-3">
+				{props.redirectTarget ? (
+					<Button
+						type="button"
+						variant="outline"
+						onClick={props.onContinue}
+					>
+						Continue
+					</Button>
+				) : null}
+				<Button type="button" onClick={props.onGoHome}>
+					Go home
+				</Button>
+				<Button
+					type="button"
+					variant="outline"
+					onClick={props.onSignOut}
+				>
+					Sign out
+				</Button>
+			</div>
+		</section>
+	);
+}
 
 function LoginPage() {
 	const navigate = useNavigate();
@@ -60,53 +126,29 @@ function LoginPage() {
 
 	const showSignUp = selfSignUpEnabled;
 
-	let authPolicyMessage = "Checking auth policy for this environment...";
-	if (authPolicyQuery.isError) {
-		authPolicyMessage =
-			"Could not load sign-up policy. You can still sign in.";
-	} else if (authPolicyQuery.isSuccess && selfSignUpEnabled) {
-		authPolicyMessage =
-			"Self-service sign-up is enabled in this environment.";
-	} else if (authPolicyQuery.isSuccess) {
-		authPolicyMessage =
-			"Self-service sign-up is disabled. Accounts are created by admin bootstrap.";
-	}
+	const authPolicyMessage = describeAuthPolicy({
+		isError: authPolicyQuery.isError,
+		isSuccess: authPolicyQuery.isSuccess,
+		selfSignUpEnabled,
+	});
 
 	if (sessionQuery.data?.user) {
 		return (
-			<section className="space-y-4">
-				<div className="space-y-1">
-					<h1 className="text-2xl font-semibold tracking-tight">
-						You are signed in
-					</h1>
-					<p className="text-sm text-muted-foreground">
-						{sessionQuery.data.user.email}
-					</p>
-				</div>
-				<div className="flex flex-wrap items-center gap-3">
-					{redirectTarget ? (
-						<Button
-							type="button"
-							variant="outline"
-							onClick={() => router.history.push(redirectTarget)}
-						>
-							Continue
-						</Button>
-					) : null}
-					<Button type="button" onClick={() => navigate({ to: "/" })}>
-						Go home
-					</Button>
-					<Button
-						type="button"
-						variant="outline"
-						onClick={async () => {
-							await authClient.signOut();
-						}}
-					>
-						Sign out
-					</Button>
-				</div>
-			</section>
+			<SignedInNotice
+				email={sessionQuery.data.user.email}
+				redirectTarget={redirectTarget}
+				onContinue={() => {
+					if (redirectTarget) {
+						router.history.push(redirectTarget);
+					}
+				}}
+				onGoHome={() => {
+					void navigate({ to: "/" });
+				}}
+				onSignOut={async () => {
+					await authClient.signOut();
+				}}
+			/>
 		);
 	}
 
@@ -145,7 +187,7 @@ function LoginPage() {
 			if (redirectTarget) {
 				router.history.push(redirectTarget);
 			} else {
-				navigate({ to: "/" });
+				await navigate({ to: "/" });
 			}
 		} catch (error: unknown) {
 			setError(
@@ -266,11 +308,7 @@ function LoginPage() {
 							type="submit"
 							disabled={isSubmitting || authPolicyQuery.isLoading}
 						>
-							{isSubmitting
-								? "Working..."
-								: mode === "sign-in"
-									? "Sign in"
-									: "Create account"}
+							{submitButtonLabel(isSubmitting, mode)}
 						</Button>
 					</div>
 				</form>
@@ -290,11 +328,11 @@ function LoginPage() {
 									await authClient.signIn.social({
 										provider: "google",
 									});
-								} catch (e) {
+								} catch (error_) {
 									setError(
-										e instanceof Error
-											? e.message
-											: String(e)
+										error_ instanceof Error
+											? error_.message
+											: String(error_)
 									);
 								} finally {
 									setIsSubmitting(false);

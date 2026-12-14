@@ -80,24 +80,29 @@ export function assertSeparateDatabases(config) {
 	const ids = databases
 		.map((db) => db.database_id?.toLowerCase())
 		.filter(Boolean);
-	if (new Set(ids).size !== ids.length)
+	if (new Set(ids).size !== ids.length) {
 		throw new Error(
 			"Each D1 binding must have its own database ID; Core and Turret cannot share one."
 		);
+	}
 	const names = databases.map((db) => db.database_name);
-	if (new Set(names).size !== names.length)
+	if (new Set(names).size !== names.length) {
 		throw new Error("Each D1 binding must have its own database name.");
+	}
 }
 
 /** @param {CloudflareConfig} config */
 function replayBucket(config) {
 	const buckets = config.r2_buckets ?? [];
-	if (buckets.length > 1)
+	if (buckets.length > 1) {
 		throw new Error(
 			"This Void adapter currently supports one replay bucket."
 		);
+	}
 	const [bucket] = buckets;
-	if (bucket === undefined) return undefined;
+	if (bucket === undefined) {
+		return undefined;
+	}
 	return {
 		binding: bucket.binding,
 		bucketName:
@@ -125,16 +130,19 @@ export function provisioningPlans(config) {
 	}));
 	// The first plan also carries the app's shared KV namespaces and bucket.
 	const [primary] = plans;
-	if (primary === undefined)
+	if (primary === undefined) {
 		throw new Error(
 			"Declare the application's D1 databases before deploying."
 		);
+	}
 	primary.kvNamespaces = (config.kv_namespaces ?? []).map((namespace) => ({
 		binding: namespace.binding,
 		title: `${config.name}-${namespace.binding.toLowerCase().replaceAll("_", "-")}`,
 	}));
 	const r2 = replayBucket(config);
-	if (r2 !== undefined) primary.r2 = r2;
+	if (r2 !== undefined) {
+		primary.r2 = r2;
+	}
 	return plans;
 }
 
@@ -156,12 +164,15 @@ export function provisionFlagship(
 ) {
 	const config = readCloudflareConfig(configPath);
 	const bindings = config.flagship ?? [];
-	if (bindings.length > 1)
+	if (bindings.length > 1) {
 		throw new Error(
 			"This adapter provisions one Flagship binding (FLAGS)."
 		);
+	}
 	const [binding] = bindings;
-	if (binding === undefined || binding.app_id) return undefined;
+	if (binding === undefined || binding.app_id) {
+		return undefined;
+	}
 	const app = ensureFlagshipApp(
 		{ appName: config.name, configPath },
 		runFlagship
@@ -204,8 +215,9 @@ function rewriteMaterializedConfig(configPath, change) {
 	const text = readFileSync(configPath, "utf8");
 	const provenance = text.match(/^\s*\/\/ void:.*$/gm) ?? [];
 	const parsed = ts.parseConfigFileTextToJson(configPath, text);
-	if (parsed.error)
+	if (parsed.error) {
 		throw new Error(`Invalid Cloudflare configuration: ${configPath}`);
+	}
 	const config = change(parsed.config);
 	const lines = provenance.map((line) => `${line.trim()}\n`).join("");
 	writeFileSync(configPath, `${lines}${JSON.stringify(config, null, 2)}\n`);
@@ -231,7 +243,9 @@ export function provisionSecretsStore(
 ) {
 	const raw = readCloudflareConfigValue(configPath);
 	const problems = secretsConfigProblems(raw, root);
-	if (problems.length > 0) throw new Error(problems.join("\n"));
+	if (problems.length > 0) {
+		throw new Error(problems.join("\n"));
+	}
 	const config = parseSecretsConfig(raw);
 	const entries = config.secrets_store_secrets ?? [];
 	const unprovisioned = entries.some(
@@ -250,16 +264,18 @@ export function provisionSecretsStore(
 		{ workerName: config.name, configPath },
 		run
 	);
-	if (store !== undefined)
+	if (store !== undefined) {
 		recordSecretsStore(
 			root,
 			configPath,
 			store.storeId,
 			persistCloudflareConfig
 		);
+	}
 	// After recording the store, so the switch's own build binds it.
-	if (plain.length > 0)
+	if (plain.length > 0) {
 		throw new Error(plainSecretsSwitchHelp(config.name, plain));
+	}
 	return store;
 }
 
@@ -310,9 +326,13 @@ function assertSecretsExist(entries, configPath, run) {
 				secretName: entry.secret_name,
 			}));
 		const text = missingSecretsHelp(storeId, missing);
-		if (text !== "") help.push(text);
+		if (text !== "") {
+			help.push(text);
+		}
 	}
-	if (help.length > 0) throw new Error(help.join("\n"));
+	if (help.length > 0) {
+		throw new Error(help.join("\n"));
+	}
 }
 
 /** @param {string} configPath */
@@ -321,8 +341,9 @@ function readCloudflareConfigValue(configPath) {
 		configPath,
 		readFileSync(configPath, "utf8")
 	);
-	if (parsed.error)
+	if (parsed.error) {
 		throw new Error(`Invalid Cloudflare configuration: ${configPath}`);
+	}
 	return parsed.config;
 }
 
@@ -344,7 +365,9 @@ export async function provisionResources(root = process.cwd(), options = {}) {
 		...secretsConfigProblems(raw, root),
 		...trafficConfigProblems(raw),
 	];
-	if (problems.length > 0) throw new Error(problems.join("\n"));
+	if (problems.length > 0) {
+		throw new Error(problems.join("\n"));
+	}
 	const config = readCloudflareConfig(configPath);
 	for (const plan of provisioningPlans(config)) {
 		const result = await sdk.provisionCloudflareResources(
@@ -361,10 +384,11 @@ export async function provisionResources(root = process.cwd(), options = {}) {
 				(/** @type {{ action: string }} */ resource) =>
 					resource.action === "skipped"
 			)
-		)
+		) {
 			throw new Error(
 				"Void could not provision every required resource. Deployment stopped."
 			);
+		}
 	}
 	const flagship = provisionFlagship(
 		root,
@@ -372,20 +396,22 @@ export async function provisionResources(root = process.cwd(), options = {}) {
 		sdk.persistCloudflareConfig,
 		runFlagship
 	);
-	if (flagship !== undefined)
+	if (flagship !== undefined) {
 		process.stdout.write(
 			`Flagship app ${flagship.action === "created" ? "created" : "found"} for ${config.name}: ${flagship.appId} (recorded in void.lock.json)\n`
 		);
+	}
 	const store = provisionSecretsStore(
 		root,
 		configPath,
 		sdk.persistCloudflareConfig,
 		runSecretsStore
 	);
-	if (store !== undefined)
+	if (store !== undefined) {
 		process.stdout.write(
 			`Secrets Store ${store.action === "created" ? "created" : "found"}: ${store.storeId} (recorded in void.lock.json)\n`
 		);
+	}
 	const resolved = readCloudflareConfig(configPath);
 	assertSeparateDatabases(resolved);
 	return { configPath, config: resolved };

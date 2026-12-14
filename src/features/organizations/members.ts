@@ -1,12 +1,10 @@
 import { pageSchema } from "../../contracts/pagination";
+import type { z } from "zod";
 import { and, eq, inArray } from "drizzle-orm";
 import { resourceIdSchema } from "../../contracts/operation";
 import { membershipPredicate, requireMembership } from "./authorization";
-import {
-	commandInput,
-	ProductError,
-	type OperationContext,
-} from "../shared/context";
+import { commandInput, ProductError } from "../shared/context";
+import type { OperationContext } from "../shared/context";
 import { matchedRows, readPage } from "../shared/paging";
 import { auth_user, memberships } from "../../bindings/d1/core/schema";
 import { assignableRoleSchema } from "./policy";
@@ -18,7 +16,7 @@ import {
 export async function listMembers(
 	context: OperationContext,
 	organizationId: string,
-	input: unknown = {}
+	input: z.input<typeof pageSchema> = {}
 ) {
 	const { offset } = commandInput(pageSchema, input);
 	commandInput(resourceIdSchema, organizationId);
@@ -48,7 +46,7 @@ export async function changeMember(
 	context: OperationContext,
 	organizationId: string,
 	userId: string,
-	input: unknown
+	input: z.input<typeof changeMemberSchema>
 ) {
 	const target = commandInput(memberTargetSchema, { organizationId, userId });
 	const command = commandInput(changeMemberSchema, input);
@@ -65,11 +63,12 @@ export async function changeMember(
 			)
 		)
 		.returning();
-	if (!rows.length)
+	if (!rows.length) {
 		throw new ProductError(
 			"not_found",
 			"Editable member not found. The organization owner cannot be changed here."
 		);
+	}
 }
 export async function removeMember(
 	context: OperationContext,
@@ -89,9 +88,10 @@ export async function removeMember(
 			)
 		)
 		.returning();
-	if (!rows.length)
+	if (!rows.length) {
 		throw new ProductError(
 			"not_found",
 			"Removable member not found. The organization owner cannot be removed."
 		);
+	}
 }

@@ -1,4 +1,4 @@
-import { z } from "zod";
+import type { z } from "zod";
 import type { CoreDb } from "../../bindings/d1/core/db";
 import type { ProductErrorCode } from "../../contracts/operation";
 
@@ -13,9 +13,14 @@ export class ProductError extends Error {
 		super(message);
 	}
 }
-export function commandInput<T>(schema: z.ZodType<T>, input: unknown): T {
+export function commandInput<Schema extends z.ZodType>(
+	schema: Schema,
+	input: z.input<Schema>
+): z.output<Schema> {
 	const result = schema.safeParse(input);
-	if (result.success) return result.data;
+	if (result.success) {
+		return result.data;
+	}
 	throw invalidInput(result.error);
 }
 

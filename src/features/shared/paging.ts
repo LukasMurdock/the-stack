@@ -1,14 +1,15 @@
 import { sql } from "drizzle-orm";
-import { PAGE_SIZE, type PageInfo } from "../../contracts/pagination";
+import { PAGE_SIZE } from "../../contracts/pagination";
+import type { PageInfo } from "../../contracts/pagination";
 
 // Select this as `matched` in a paged list. SQLite counts window rows before
 // LIMIT and OFFSET, so the total follows the same filters and access checks.
 export const matchedRows = sql<number>`count(*) over ()`.mapWith(Number);
 
-export type Page<Row> = { rows: Row[]; page: PageInfo };
+export type Page<Row> = { rows: Array<Row>; page: PageInfo };
 
 type PageQuery<Row> = {
-	limit(limit: number): { offset(offset: number): PromiseLike<Row[]> };
+	limit(limit: number): { offset(offset: number): PromiseLike<Array<Row>> };
 };
 
 // One page of a list query that selects `matched: matchedRows`.

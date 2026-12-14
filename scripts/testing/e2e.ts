@@ -10,6 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { z } from "zod";
 import { errorCode } from "../lib/cli.ts";
 import {
 	describePortOwner,
@@ -23,7 +24,7 @@ export const E2E_PORT_CANDIDATES_COUNT = 100;
 const E2E_PORT_MIN = 1024;
 const E2E_PORT_MAX = 65_535;
 // An empty claim file younger than this is still being written by its owner.
-const CLAIM_WRITE_GRACE_MS = 5_000;
+const CLAIM_WRITE_GRACE_MS = 5000;
 // Each attempt either claims, finds a live holder, or removes a stale claim;
 // more than a few rounds means another process keeps racing us.
 const CLAIM_ATTEMPTS_MAX = 10;
@@ -53,10 +54,11 @@ export function e2ePaths(port: number, root = process.cwd()) {
 export function parsePort(value: string | number): number {
 	const text = String(value);
 	const port = Number(text);
-	if (!/^\d+$/.test(text) || port < E2E_PORT_MIN || port > E2E_PORT_MAX)
+	if (!/^\d+$/.test(text) || port < E2E_PORT_MIN || port > E2E_PORT_MAX) {
 		throw new Error(
 			`STACK_E2E_PORT must be an integer between ${E2E_PORT_MIN} and ${E2E_PORT_MAX}, got "${text}".`
 		);
+	}
 	return port;
 }
 
@@ -73,7 +75,7 @@ export function e2ePortFromEnv(
 const nonBuildInputs =
 	/^(?:tests|docs|tools|\.github|\.husky|\.agents|\.vscode)\/|^[^/]+\.md$|^(?:LICENSE|justfile)$/;
 
-function buildInputFiles(root: string): string[] | null {
+function buildInputFiles(root: string): Array<string> | null {
 	let listing: string;
 	try {
 		listing = execFileSync(
@@ -99,7 +101,9 @@ export function buildFingerprint(
 	extra = ""
 ): string | null {
 	const files = buildInputFiles(root);
-	if (files === null) return null;
+	if (files === null) {
+		return null;
+	}
 	const hash = createHash("sha256").update(extra);
 	for (const file of files) {
 		hash.update(`\0${file}\0`);
@@ -109,7 +113,9 @@ export function buildFingerprint(
 			// A tracked file deleted in the worktree, or a submodule
 			// directory: hash its absence so the change still counts.
 			const code = errorCode(error);
-			if (code !== "ENOENT" && code !== "EISDIR") throw error;
+			if (code !== "ENOENT" && code !== "EISDIR") {
+				throw error;
+			}
 			hash.update("\0deleted");
 		}
 	}
@@ -120,27 +126,31 @@ export type StampCheck = { readonly rebuild: boolean };
 
 // Stamps are written after their artifact is complete and record the
 // fingerprint of the inputs it was produced from.
+const stampSchema = z.object({ fingerprint: z.string() });
+
 export function stampMatches(
 	file: string,
 	fingerprint: string | null,
 	check: StampCheck
 ): boolean {
-	if (fingerprint === null || check.rebuild) return false;
+	if (fingerprint === null || check.rebuild) {
+		return false;
+	}
 	let stamp: unknown;
 	try {
 		stamp = JSON.parse(readFileSync(file, "utf8"));
 	} catch (error: unknown) {
 		// Missing or partly written stamp: rebuild, which is always safe.
-		if (errorCode(error) === "ENOENT") return false;
-		if (error instanceof SyntaxError) return false;
+		if (errorCode(error) === "ENOENT") {
+			return false;
+		}
+		if (error instanceof SyntaxError) {
+			return false;
+		}
 		throw error;
 	}
-	return (
-		typeof stamp === "object" &&
-		stamp !== null &&
-		"fingerprint" in stamp &&
-		stamp.fingerprint === fingerprint
-	);
+	const parsed = stampSchema.safeParse(stamp);
+	return parsed.success && parsed.data.fingerprint === fingerprint;
 }
 
 type ClaimAttempt = "claimed" | "held" | "retry";
@@ -150,7 +160,9 @@ function claimOnce(file: string, owner: number): ClaimAttempt {
 		writeFileSync(file, String(owner), { flag: "wx" });
 		return "claimed";
 	} catch (error: unknown) {
-		if (errorCode(error) !== "EEXIST") throw error;
+		if (errorCode(error) !== "EEXIST") {
+			throw error;
+		}
 	}
 	let holder: number;
 	let ageMs: number;
@@ -159,12 +171,18 @@ function claimOnce(file: string, owner: number): ClaimAttempt {
 		ageMs = Date.now() - statSync(file).mtimeMs;
 	} catch (error: unknown) {
 		// Released between our write and read: try again.
-		if (errorCode(error) === "ENOENT") return "retry";
+		if (errorCode(error) === "ENOENT") {
+			return "retry";
+		}
 		throw error;
 	}
-	if (holder === owner) return "claimed";
+	if (holder === owner) {
+		return "claimed";
+	}
 	if (Number.isInteger(holder) && holder > 0) {
-		if (isAlive(holder)) return "held";
+		if (isAlive(holder)) {
+			return "held";
+		}
 	} else if (ageMs < CLAIM_WRITE_GRACE_MS) {
 		return "held";
 	}
@@ -177,8 +195,12 @@ export function claim(file: string, owner = process.pid): boolean {
 	mkdirSync(path.dirname(file), { recursive: true });
 	for (let attempt = 0; attempt < CLAIM_ATTEMPTS_MAX; attempt += 1) {
 		const result = claimOnce(file, owner);
-		if (result === "claimed") return true;
-		if (result === "held") return false;
+		if (result === "claimed") {
+			return true;
+		}
+		if (result === "held") {
+			return false;
+		}
 	}
 	throw new Error(
 		`Could not claim ${file} after ${CLAIM_ATTEMPTS_MAX} attempts; another process keeps replacing it.`
@@ -187,10 +209,14 @@ export function claim(file: string, owner = process.pid): boolean {
 
 export function release(file: string, owner = process.pid): void {
 	try {
-		if (Number(readFileSync(file, "utf8")) === owner) rmSync(file);
+		if (Number(readFileSync(file, "utf8")) === owner) {
+			rmSync(file);
+		}
 	} catch (error: unknown) {
 		// Already released.
-		if (errorCode(error) !== "ENOENT") throw error;
+		if (errorCode(error) !== "ENOENT") {
+			throw error;
+		}
 	}
 }
 
@@ -207,10 +233,11 @@ export async function withCheckoutLock<Result>(
 		);
 		const deadlineMs = Date.now() + CHECKOUT_LOCK_WAIT_MS_MAX;
 		while (!claim(file)) {
-			if (Date.now() >= deadlineMs)
+			if (Date.now() >= deadlineMs) {
 				throw new Error(
 					`${file} is still held after ${CHECKOUT_LOCK_WAIT_MS_MAX / 60_000} minutes (pid ${readFileSync(file, "utf8")}). Stop that process by PID.`
 				);
+			}
 			await delay(CHECKOUT_LOCK_POLL_INTERVAL_MS);
 		}
 	}
@@ -237,11 +264,14 @@ async function claimRequestedPort(
 ): Promise<number> {
 	const port = parsePort(requested);
 	const file = path.join(registry, `${port}.pid`);
-	if (!claim(file))
+	if (!claim(file)) {
 		throw new Error(
 			`STACK_E2E_PORT=${port} is in use by another browser test run (pid ${readFileSync(file, "utf8")}). Unset STACK_E2E_PORT to pick a free port.`
 		);
-	if (await portAvailable(port)) return port;
+	}
+	if (await portAvailable(port)) {
+		return port;
+	}
 	release(file);
 	const owner = describePortOwner(port);
 	throw new Error(
@@ -258,12 +288,17 @@ export async function claimE2EPort(
 		first = defaultE2EPort,
 		candidatesCount = E2E_PORT_CANDIDATES_COUNT,
 	} = search;
-	if (requested !== undefined && requested !== "")
+	if (requested !== undefined && requested !== "") {
 		return claimRequestedPort(requested, registry);
+	}
 	for (let port = first; port < first + candidatesCount; port += 1) {
 		const file = path.join(registry, `${port}.pid`);
-		if (!claim(file)) continue;
-		if (await portAvailable(port)) return port;
+		if (!claim(file)) {
+			continue;
+		}
+		if (await portAvailable(port)) {
+			return port;
+		}
 		release(file);
 	}
 	throw new Error(
@@ -273,4 +308,25 @@ export async function claimE2EPort(
 
 export function releaseE2EPort(port: number, registry = portRegistry): void {
 	release(path.join(registry, `${port}.pid`));
+}
+
+export type PlaywrightRuntime = {
+	readonly port: number;
+	readonly videoEnv: string | undefined;
+	readonly isCi: boolean;
+};
+
+export async function resolvePlaywrightRuntime(): Promise<PlaywrightRuntime> {
+	const owner = Number(process.env.STACK_E2E_OWNER);
+	if (owner !== process.pid && !(owner && isAlive(owner))) {
+		const claimed = await claimE2EPort(process.env.STACK_E2E_PORT);
+		process.env.STACK_E2E_PORT = String(claimed);
+		process.env.STACK_E2E_OWNER = String(process.pid);
+		process.once("exit", () => releaseE2EPort(claimed));
+	}
+	return {
+		port: Number(process.env.STACK_E2E_PORT),
+		videoEnv: process.env.STACK_E2E_VIDEO,
+		isCi: Boolean(process.env.CI),
+	};
 }

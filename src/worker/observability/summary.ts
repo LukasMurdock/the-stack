@@ -3,16 +3,17 @@ import {
 	operationBlobColumn as blob,
 	operationDoubleColumn as double,
 } from "./metrics";
-import {
-	turretSummarySchema,
-	type TurretSummary,
-} from "../../contracts/observability";
+import { turretSummarySchema } from "../../contracts/observability";
+import type { TurretSummary } from "../../contracts/observability";
+
+export type AnalyticsSqlCell = string | number | boolean | null | undefined;
+export type AnalyticsSqlRow = Record<string, AnalyticsSqlCell>;
 
 export type AnalyticsSqlBinding = {
 	query(input: {
 		query: string;
 		params: Record<string, string | number>;
-	}): Promise<{ data: Record<string, unknown>[] }>;
+	}): Promise<{ data: Array<AnalyticsSqlRow> }>;
 };
 type SummaryEnvironment = {
 	APP_ENV?: string;
@@ -59,17 +60,25 @@ async function withTimeout<T>(operation: Promise<T>): Promise<T> {
 			}),
 		]);
 	} finally {
-		if (timer !== undefined) clearTimeout(timer);
+		if (timer !== undefined) {
+			clearTimeout(timer);
+		}
 	}
 }
 
-function operationTotals(row: Record<string, unknown>) {
+function operationTotals(row: AnalyticsSqlRow) {
 	const count = (key: string) => {
-		if (!(key in row)) throw new Error(`Missing aggregate: ${key}`);
+		if (!(key in row)) {
+			throw new Error(`Missing aggregate: ${key}`);
+		}
 		return Number(row[key] ?? 0);
 	};
-	const duration = (key: string) =>
-		count("requests") === 0 || row?.[key] == null ? null : Number(row[key]);
+	const duration = (key: string) => {
+		const value = row[key];
+		return count("requests") === 0 || value === null || value === undefined
+			? null
+			: Number(value);
+	};
 	return {
 		requests: count("requests"),
 		serverErrors: count("serverErrors"),
@@ -98,8 +107,9 @@ async function queryOperations(
 			])
 		);
 		const [totalsRow] = totals.data;
-		if (totals.data.length !== 1 || totalsRow === undefined)
+		if (totals.data.length !== 1 || totalsRow === undefined) {
 			throw new Error("Operational aggregate returned no unique row");
+		}
 		return turretSummarySchema.shape.operations.parse({
 			state: "ready",
 			totals: operationTotals(totalsRow),
@@ -113,6 +123,7 @@ async function queryOperations(
 			})),
 		});
 	} catch (error) {
+		// oxlint-disable-next-line no-console -- analytics fallback observed by Cloudflare logs and tests
 		console.error(
 			{ action: "observability.query_failed", app: { env: environment } },
 			error
@@ -127,17 +138,19 @@ function loadOperations(
 	to: number,
 	now: number
 ): Promise<Operations> {
-	if (["local", "dev", "development", "test"].includes(env.APP_ENV ?? ""))
+	if (["local", "dev", "development", "test"].includes(env.APP_ENV ?? "")) {
 		return Promise.resolve({
 			state: "unavailable",
 			reason: "local_environment",
 		});
+	}
 	const binding = env.ANALYTICS_SQL;
-	if (!binding)
+	if (!binding) {
 		return Promise.resolve({
 			state: "unavailable",
 			reason: "not_configured",
 		});
+	}
 	const environment = env.APP_ENV ?? "unknown";
 	let environments = cache.get(binding);
 	if (!environments) {
@@ -145,8 +158,9 @@ function loadOperations(
 		cache.set(binding, environments);
 	}
 	const existing = environments.get(environment);
-	if (existing && existing.to === to && existing.expiresAt > now)
+	if (existing && existing.to === to && existing.expiresAt > now) {
 		return existing.result;
+	}
 	const result = queryOperations(binding, environment, from, to);
 	environments.set(environment, { to, expiresAt: now + 30_000, result });
 	return result;
@@ -157,7 +171,9 @@ async function loadReplay(
 	from: number,
 	to: number
 ): Promise<TurretSummary["replay"]> {
-	if (!db) return { state: "unavailable" };
+	if (!db) {
+		return { state: "unavailable" };
+	}
 	try {
 		const row = await db
 			.prepare(`SELECT COUNT(*) AS replaySessions,
@@ -166,12 +182,15 @@ async function loadReplay(
 			FROM turret_sessions WHERE started_at >= ? AND started_at < ?`)
 			.bind(from, to)
 			.first<Record<string, number>>();
-		if (!row) throw new Error("Replay aggregate returned no row");
+		if (!row) {
+			throw new Error("Replay aggregate returned no row");
+		}
 		return turretSummarySchema.shape.replay.parse({
 			state: "ready",
 			totals: row,
 		});
 	} catch (error) {
+		// oxlint-disable-next-line no-console -- summary fallback observed by Cloudflare logs and tests
 		console.error({ action: "turret.summary_failed" }, error);
 		return { state: "unavailable" };
 	}

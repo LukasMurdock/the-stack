@@ -1,4 +1,11 @@
-import * as React from "react";
+import {
+	useCallback,
+	useEffect,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { useRouterState } from "@tanstack/react-router";
 import { cn } from "@/lib/utils";
 
@@ -13,35 +20,43 @@ export function ScrollTabs({
 }: {
 	label: string;
 	className?: string;
-	children: React.ReactNode;
+	children: ReactNode;
 }) {
-	const ref = React.useRef<HTMLElement>(null);
+	const ref = useRef<HTMLElement>(null);
 	// Search too: a page may keep its open tab in the query string.
 	const href = useRouterState({ select: (state) => state.location.href });
-	const [hidden, setHidden] = React.useState({ start: false, end: false });
+	const [hidden, setHidden] = useState({ start: false, end: false });
 
-	const measure = React.useCallback(() => {
+	const measure = useCallback(() => {
 		const row = ref.current;
-		if (!row) return;
+		if (!row) {
+			return;
+		}
 		const endGapPx = row.scrollWidth - row.clientWidth - row.scrollLeft;
 		setHidden({ start: row.scrollLeft > 1, end: endGapPx > 1 });
 	}, []);
 
-	const reveal = React.useCallback(() => {
+	const reveal = useCallback(() => {
 		const row = ref.current;
-		if (!row) return;
+		if (!row) {
+			return;
+		}
 		revealCurrent(row);
 		measure();
 	}, [measure]);
 
-	React.useLayoutEffect(reveal, [href, reveal]);
+	useLayoutEffect(reveal, [href, reveal]);
 
-	React.useEffect(() => {
+	useEffect(() => {
 		const row = ref.current;
-		if (!row) return;
+		if (!row) {
+			return;
+		}
 		const observer = new ResizeObserver(reveal);
 		observer.observe(row);
-		for (const tab of row.children) observer.observe(tab);
+		for (const tab of row.children) {
+			observer.observe(tab);
+		}
 		return () => observer.disconnect();
 	}, [reveal]);
 
@@ -68,20 +83,27 @@ export function ScrollTabs({
 // Scrolls the row, never the page, just enough to show the current tab.
 function revealCurrent(row: HTMLElement) {
 	const current = row.querySelector<HTMLElement>('[aria-current="page"]');
-	if (!current) return;
+	if (!current) {
+		return;
+	}
 	const box = row.getBoundingClientRect();
 	const tab = current.getBoundingClientRect();
-	if (tab.left < box.left) row.scrollLeft -= box.left - tab.left;
-	else if (tab.right > box.right) row.scrollLeft += tab.right - box.right;
+	if (tab.left < box.left) {
+		row.scrollLeft -= box.left - tab.left;
+	} else if (tab.right > box.right) {
+		row.scrollLeft += tab.right - box.right;
+	}
 }
 
 // Both edges: intersect the two gradients so each fades independently.
 function maskStyle(
 	start: string | null,
 	end: string | null
-): React.CSSProperties | undefined {
+): CSSProperties | undefined {
 	const layers = [start, end].filter((layer) => layer !== null);
-	if (layers.length === 0) return undefined;
+	if (layers.length === 0) {
+		return undefined;
+	}
 	const image = layers.join(", ");
 	return {
 		maskImage: image,

@@ -157,8 +157,10 @@ type FlagFallback = {
 // Flags that served their default because of a misconfiguration (a type
 // mismatch, a value outside the schema, a binding error). One event per
 // request; the registry bounds how many keys it can name.
-function recordFlagFallbacks(fallbacks: readonly FlagFallback[]): void {
-	if (fallbacks.length === 0) return;
+function recordFlagFallbacks(fallbacks: ReadonlyArray<FlagFallback>): void {
+	if (fallbacks.length === 0) {
+		return;
+	}
 	simpleLog.warn({ action: "flags.default_served", flags: fallbacks });
 }
 

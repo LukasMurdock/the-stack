@@ -13,13 +13,19 @@ export const UNREAD_BODY_DRAIN_BYTES_MAX = 1_048_576;
 export async function discardUnreadBody(request: Request): Promise<void> {
 	const body = request.body;
 	// A handler that started reading owns the stream, including a partial read.
-	if (body === null || request.bodyUsed || body.locked) return;
+	if (body === null || request.bodyUsed || body.locked) {
+		return;
+	}
 	const reader = body.getReader();
 	let drainedBytes = 0;
 	for (;;) {
 		const chunk = await reader.read();
-		if (chunk.done) return;
-		drainedBytes += chunk.value.byteLength;
+		if (chunk.done) {
+			return;
+		}
+		if (ArrayBuffer.isView(chunk.value)) {
+			drainedBytes += chunk.value.byteLength;
+		}
 		if (drainedBytes > UNREAD_BODY_DRAIN_BYTES_MAX) {
 			await reader.cancel();
 			return;

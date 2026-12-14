@@ -9,8 +9,8 @@ import {
 	numberFlag,
 	objectFlag,
 	stringFlag,
-	type FlagRegistry,
 } from "../../src/contracts/feature-flags";
+import type { FlagRegistry } from "../../src/contracts/feature-flags";
 import { productErrorSchema } from "../../src/contracts/operation";
 import { createOrganization } from "../../src/features/organizations/operations";
 import {
@@ -31,10 +31,14 @@ type Behavior =
 	| { readonly kind: "error"; readonly errorCode: string }
 	| { readonly kind: "throw"; readonly message: string };
 
+// The app uses only the typed methods; the inferring ones must not be reached.
+const unusedFlagshipMethod = () =>
+	Promise.reject(new Error("not used by the app"));
+
 // A typed stand-in for env.FLAGS. Unlisted keys behave as Flagship does for
 // a flag the app lacks. Every context it receives is recorded.
 function fakeFlagship(behaviors: Readonly<Record<string, Behavior>>) {
-	const contexts: FlagshipEvaluationContext[] = [];
+	const contexts: Array<FlagshipEvaluationContext> = [];
 	async function details<T>(
 		flagKey: string,
 		defaultValue: T,
@@ -45,16 +49,20 @@ function fakeFlagship(behaviors: Readonly<Record<string, Behavior>>) {
 			kind: "error",
 			errorCode: "FLAG_NOT_FOUND",
 		};
-		if (behavior.kind === "throw") throw new Error(behavior.message);
-		if (behavior.kind === "error")
+		if (behavior.kind === "throw") {
+			throw new Error(behavior.message);
+		}
+		if (behavior.kind === "error") {
 			return {
 				flagKey,
 				value: defaultValue,
 				reason: "ERROR",
 				errorCode: behavior.errorCode,
 			};
+		}
 		// SAFETY: deliberately unchecked; the fake can serve a mistyped value
 		// the way a misconfigured flag would, which the code under test must catch.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Deliberately serves unchecked Flagship test values to verify runtime schema validation.
 		return { flagKey, value: behavior.value as T, reason: behavior.reason };
 	}
 	async function value<T>(
@@ -64,12 +72,10 @@ function fakeFlagship(behaviors: Readonly<Record<string, Behavior>>) {
 	): Promise<T> {
 		return (await details(flagKey, defaultValue, context)).value;
 	}
-	// The app uses only the typed methods; the inferring ones must not be reached.
-	const unused = () => Promise.reject(new Error("not used by the app"));
 	const binding: Flagship = {
-		get: unused,
-		getValue: unused,
-		getDetails: unused,
+		get: unusedFlagshipMethod,
+		getValue: unusedFlagshipMethod,
+		getDetails: unusedFlagshipMethod,
 		getBooleanValue: value,
 		getStringValue: value,
 		getNumberValue: value,
@@ -141,7 +147,9 @@ test("served values pass through with Flagship's reason", async () => {
 		},
 	});
 	assert.equal(contexts.length, keys.length, "one evaluation per flag");
-	for (const received of contexts) assert.deepEqual(received, context);
+	for (const received of contexts) {
+		assert.deepEqual(received, context);
+	}
 });
 
 test("a throw, a missing flag, a type mismatch or an out-of-schema value serve the default", async () => {
@@ -193,12 +201,13 @@ test("a throw, a missing flag, a type mismatch or an out-of-schema value serve t
 		context,
 		keys,
 	});
-	for (const key of keys)
+	for (const key of keys) {
 		assert.deepEqual(unbound[key], {
 			source: "default",
 			value: registry[key].default,
 			cause: "BINDING_MISSING",
 		});
+	}
 });
 
 test("the evaluation context holds bounded IDs and the account role, nothing else", () => {
@@ -255,12 +264,13 @@ test("GET /api/flags requires a session and an organization the user belongs to"
 	const own = await createOrganization(f.actor("owner"), { name: "Own" });
 	const member = await request(`/flags?organizationId=${own.id}`);
 	assert.equal(member.status, 200);
-	for (const received of contexts)
+	for (const received of contexts) {
 		assert.deepEqual(received, {
 			role: "user",
 			userId: "owner",
 			organizationId: own.id,
 		});
+	}
 	const other = await createOrganization(f.actor("outsider"), {
 		name: "Other",
 	});

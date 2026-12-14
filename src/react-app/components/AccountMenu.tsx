@@ -121,7 +121,7 @@ function initialsOf(nameOrEmail: string): string {
 		.split(/[\s._-]+/)
 		.filter(Boolean);
 	const first = words[0] ?? "";
-	const last = words.length >= 2 ? (words[words.length - 1] ?? "") : "";
+	const last = words.length >= 2 ? (words.at(-1) ?? "") : "";
 	const letters = last
 		? `${first[0] ?? ""}${last[0] ?? ""}`
 		: first.slice(0, 2);

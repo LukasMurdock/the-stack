@@ -1,5 +1,5 @@
 import { eq, sql } from "drizzle-orm";
-import type { z } from "zod";
+import { z } from "zod";
 import type { turretReplayChunkSchema } from "../../contracts/turret";
 import type { TurretDb } from "../../bindings/d1/turret/db";
 import {
@@ -7,6 +7,8 @@ import {
 	turretSessions,
 } from "../../bindings/d1/turret/schema";
 import { replayChunkKey } from "./retention";
+
+const timestampedEventSchema = z.object({ timestamp: z.number().finite() });
 
 async function sha256(value: string) {
 	const digest = await crypto.subtle.digest(
@@ -38,21 +40,25 @@ export async function commitReplayChunk(
 	});
 	if (!stored) {
 		const existing = await bucket.get(r2Key);
-		if (!existing)
+		if (!existing) {
 			throw new Error("Replay chunk disappeared during commit.");
+		}
 		// Reading legacy objects also works when their checksum metadata is absent.
 		const existingDigest =
 			existing.customMetadata?.sha256 ??
 			(await sha256(await existing.text()));
-		if (existingDigest !== digest) return "conflict";
+		if (existingDigest !== digest) {
+			return "conflict";
+		}
 	}
 	let minTs: number | null = null;
 	let maxTs: number | null = null;
 	for (const event of chunk.events) {
-		if (!event || typeof event !== "object" || !("timestamp" in event))
+		const parsed = timestampedEventSchema.safeParse(event);
+		if (!parsed.success) {
 			continue;
-		const ts = event.timestamp;
-		if (typeof ts !== "number" || !Number.isFinite(ts)) continue;
+		}
+		const ts = parsed.data.timestamp;
 		minTs = minTs === null ? ts : Math.min(minTs, ts);
 		maxTs = maxTs === null ? ts : Math.max(maxTs, ts);
 	}

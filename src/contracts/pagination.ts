@@ -13,6 +13,8 @@ export const pageInfoSchema = z.object({
 export type PageInfo = z.infer<typeof pageInfoSchema>;
 
 // A paged list response: rows under their resource key, plus the page.
-export function pagedResponse<Shape extends z.ZodRawShape>(shape: Shape) {
-	return z.object(shape).extend({ page: pageInfoSchema });
+export function pagedResponse<Fields extends Record<string, z.ZodType>>(
+	fields: Fields
+) {
+	return z.object(fields).extend({ page: pageInfoSchema });
 }

@@ -6,19 +6,37 @@ import { turretRecordOutcome } from "./ingest";
 
 // A failure as a short code: the API error code, the HTTP status, or the kind
 // of client failure. Never the message, which can contain user content.
-export function outcomeFailureReason(error: unknown): string {
-	const reason =
-		error instanceof ApiError
-			? (error.code ?? `http_${error.status}`)
-			: error instanceof TypeError
-				? "network"
-				: "error";
+export function outcomeFailureReason(cause: unknown): string {
+	let reason = "error";
+	if (cause instanceof ApiError) {
+		reason = cause.code ?? `http_${cause.status}`;
+	} else if (cause instanceof TypeError) {
+		reason = "network";
+	}
 	return (
 		reason
 			.toLowerCase()
-			.replace(/[^a-z0-9_.-]/g, "_")
+			.replaceAll(/[^a-z0-9_.-]/g, "_")
 			.slice(0, 64) || "error"
 	);
+}
+
+async function deliverOutcome(args: {
+	sessionId: string;
+	uploadToken: string;
+	payload: {
+		attemptId: string;
+		workflow: TurretWorkflow;
+		event: "started" | "failed" | "succeeded";
+		ts: number;
+		reason?: string;
+	};
+}) {
+	try {
+		await turretRecordOutcome(args);
+	} catch {
+		// Outcome telemetry is best effort and never interrupts the workflow.
+	}
 }
 
 function send(
@@ -28,13 +46,14 @@ function send(
 	reason?: string
 ) {
 	const turret = getTurretContext();
-	if (!turret) return;
-	// Outcome telemetry is best effort and never interrupts the workflow.
-	void turretRecordOutcome({
+	if (!turret) {
+		return;
+	}
+	void deliverOutcome({
 		sessionId: turret.sessionId,
 		uploadToken: turret.uploadToken,
 		payload: { attemptId, workflow, event, ts: Date.now(), reason },
-	}).catch(() => {});
+	});
 }
 
 // Measures attempts at one workflow from a component. `start` begins an
@@ -52,18 +71,18 @@ export function useWorkflowOutcome(workflow: TurretWorkflow) {
 			return attempt.current;
 		}
 		return {
-			start() {
+			start: () => {
 				current();
 			},
-			failed(error: unknown) {
+			failed: (cause: unknown) => {
 				send(
 					workflow,
 					current(),
 					"failed",
-					outcomeFailureReason(error)
+					outcomeFailureReason(cause)
 				);
 			},
-			succeeded() {
+			succeeded: () => {
 				send(workflow, current(), "succeeded");
 				attempt.current = null;
 			},

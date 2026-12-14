@@ -1,6 +1,14 @@
+import { z } from "zod";
 import type { TurretDb } from "../../bindings/d1/turret/db";
 import { and, eq, gt, inArray, lte, sql } from "drizzle-orm";
-import * as schema from "../../bindings/d1/turret/schema";
+import {
+	turretOutcomeAttempts,
+	turretRequestBreadcrumbs,
+	turretRequestSpans,
+	turretSessionChunks,
+	turretSessionErrors,
+	turretSessions,
+} from "../../bindings/d1/turret/schema";
 import { DAY_MS } from "../../lib/time";
 
 function replaySessionPrefix(sessionId: string) {
@@ -22,7 +30,7 @@ export const playableReplay = (
 )`;
 
 export function retainedReplay(now = Date.now()) {
-	return gt(schema.turretSessions.retentionExpiresAt, new Date(now));
+	return gt(turretSessions.retentionExpiresAt, new Date(now));
 }
 
 export function readRetainedReplay(
@@ -32,7 +40,7 @@ export function readRetainedReplay(
 ) {
 	return db.query.turretSessions.findFirst({
 		where: and(
-			eq(schema.turretSessions.sessionId, sessionId),
+			eq(turretSessions.sessionId, sessionId),
 			retainedReplay(now)
 		),
 	});
@@ -51,19 +59,19 @@ export async function cleanupTurretStorage(
 ) {
 	const expired = new Date(now);
 	await db
-		.delete(schema.turretRequestSpans)
-		.where(lte(schema.turretRequestSpans.expiresAt, expired));
+		.delete(turretRequestSpans)
+		.where(lte(turretRequestSpans.expiresAt, expired));
 	await db
-		.delete(schema.turretRequestBreadcrumbs)
-		.where(lte(schema.turretRequestBreadcrumbs.expiresAt, expired));
+		.delete(turretRequestBreadcrumbs)
+		.where(lte(turretRequestBreadcrumbs.expiresAt, expired));
 	await db
-		.delete(schema.turretSessionErrors)
-		.where(lte(schema.turretSessionErrors.expiresAt, expired));
+		.delete(turretSessionErrors)
+		.where(lte(turretSessionErrors.expiresAt, expired));
 	await db
-		.delete(schema.turretOutcomeAttempts)
-		.where(lte(schema.turretOutcomeAttempts.expiresAt, expired));
+		.delete(turretOutcomeAttempts)
+		.where(lte(turretOutcomeAttempts.expiresAt, expired));
 	const sessions = await db.query.turretSessions.findMany({
-		where: lte(schema.turretSessions.retentionExpiresAt, expired),
+		where: lte(turretSessions.retentionExpiresAt, expired),
 		columns: { sessionId: true },
 		orderBy: (t, ops) => [
 			ops.asc(t.retentionExpiresAt),
@@ -80,7 +88,7 @@ export async function cleanupTurretStorage(
 			limit: REPLAY_CLEANUP_BATCH,
 		});
 		const chunks = await db.query.turretSessionChunks.findMany({
-			where: eq(schema.turretSessionChunks.sessionId, sessionId),
+			where: eq(turretSessionChunks.sessionId, sessionId),
 			columns: { r2Key: true },
 			orderBy: (t, ops) => [ops.asc(t.seq)],
 			limit: REPLAY_CLEANUP_BATCH,
@@ -100,17 +108,17 @@ export async function cleanupTurretStorage(
 		}
 		if (chunkKeys.length) {
 			await db
-				.delete(schema.turretSessionChunks)
+				.delete(turretSessionChunks)
 				.where(
 					and(
-						eq(schema.turretSessionChunks.sessionId, sessionId),
-						inArray(schema.turretSessionChunks.r2Key, chunkKeys)
+						eq(turretSessionChunks.sessionId, sessionId),
+						inArray(turretSessionChunks.r2Key, chunkKeys)
 					)
 				);
 			deletedChunks += chunks.length;
 		}
 		const remaining = await db.query.turretSessionChunks.findFirst({
-			where: eq(schema.turretSessionChunks.sessionId, sessionId),
+			where: eq(turretSessionChunks.sessionId, sessionId),
 			columns: { r2Key: true },
 		});
 		if (!remaining) {
@@ -118,20 +126,22 @@ export async function cleanupTurretStorage(
 				prefix: replaySessionPrefix(sessionId),
 				limit: 1,
 			});
-			if (remainingObjects.objects.length) continue;
+			if (remainingObjects.objects.length) {
+				continue;
+			}
 			// Include older linked rows whose nullable expiry predates retention metadata.
 			await db
-				.delete(schema.turretSessionErrors)
-				.where(eq(schema.turretSessionErrors.sessionId, sessionId));
+				.delete(turretSessionErrors)
+				.where(eq(turretSessionErrors.sessionId, sessionId));
 			await db
-				.delete(schema.turretOutcomeAttempts)
-				.where(eq(schema.turretOutcomeAttempts.sessionId, sessionId));
+				.delete(turretOutcomeAttempts)
+				.where(eq(turretOutcomeAttempts.sessionId, sessionId));
 			await db
-				.delete(schema.turretSessions)
+				.delete(turretSessions)
 				.where(
 					and(
-						eq(schema.turretSessions.sessionId, sessionId),
-						lte(schema.turretSessions.retentionExpiresAt, expired)
+						eq(turretSessions.sessionId, sessionId),
+						lte(turretSessions.retentionExpiresAt, expired)
 					)
 				);
 			deletedSessions++;
@@ -145,11 +155,10 @@ export function telemetryExpiry(
 	now: number,
 	sessionExpiry?: Date | null
 ): number {
-	if (
-		sessionExpiry instanceof Date &&
-		Number.isFinite(sessionExpiry.getTime())
-	)
-		return sessionExpiry.getTime();
+	const parsed = z.date().safeParse(sessionExpiry);
+	if (parsed.success && Number.isFinite(parsed.data.getTime())) {
+		return parsed.data.getTime();
+	}
 	return now + UNLINKED_TELEMETRY_RETENTION_MS;
 }
 

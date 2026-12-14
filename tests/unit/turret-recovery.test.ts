@@ -19,9 +19,10 @@ test("recovery is claimed only when enough traffic should have shown the issue",
 	for (const before of [
 		{ sessions: 0, affected: 0 },
 		{ sessions: 50, affected: 0 },
-	])
+	]) {
 		assert.equal(
 			assessRecovery(before, { sessions: 500, affected: 0 }).verdict,
 			"no_baseline"
 		);
+	}
 });

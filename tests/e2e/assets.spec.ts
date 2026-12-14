@@ -10,14 +10,21 @@ test("hashed assets are immutable and keep their content types; pages are not", 
 	page,
 	request,
 }) => {
-	const assets: string[] = [];
+	const assets: Array<string> = [];
 	page.on("response", (response) => {
 		const { pathname } = new URL(response.url());
-		if (pathname.startsWith("/_astro/")) assets.push(pathname);
+		if (pathname.startsWith("/_astro/")) {
+			assets.push(pathname);
+		}
 	});
 	const home = await page.goto("/");
 	expect(home?.status()).toBe(200);
-	await page.waitForLoadState("networkidle");
+	await expect
+		.poll(() => ({
+			script: assets.some((pathname) => pathname.endsWith(".js")),
+			style: assets.some((pathname) => pathname.endsWith(".css")),
+		}))
+		.toEqual({ script: true, style: true });
 	expect(home?.headers()["cache-control"] ?? "").not.toContain("immutable");
 
 	const script = assets.find((pathname) => pathname.endsWith(".js"));

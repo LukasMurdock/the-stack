@@ -6,6 +6,7 @@ import { parseArgs as parseCommandLine } from "node:util";
 
 import SqliteDatabase from "better-sqlite3";
 import { hashPassword } from "better-auth/crypto";
+import { z } from "zod";
 import { loadLocalEnv } from "./local-env.mjs";
 
 const USAGE =
@@ -26,7 +27,9 @@ function randomPassword(length = 32) {
 	const bytes = crypto.randomBytes(length);
 	let out = "";
 	// 256 is a multiple of the 64-character alphabet, so there is no bias.
-	for (const byte of bytes) out += alphabet.charAt(byte % alphabet.length);
+	for (const byte of bytes) {
+		out += alphabet.charAt(byte % alphabet.length);
+	}
 	return out;
 }
 
@@ -68,7 +71,9 @@ function findCoreDbSqlitePath() {
 		{ encoding: "utf8" }
 	).trim();
 
-	if (!out) die("Could not locate local CORE_DB sqlite file.");
+	if (!out) {
+		die("Could not locate local CORE_DB sqlite file.");
+	}
 	return path.resolve(process.cwd(), out);
 }
 
@@ -89,7 +94,9 @@ function writeAdminPasswordFile({ email, password }) {
 
 const args = parseArgs(process.argv.slice(2));
 const loaded = loadLocalEnv();
-if (loaded.error) throw loaded.error;
+if (loaded.error) {
+	throw loaded.error;
+}
 
 const email = (args.email ?? process.env.ADMIN_EMAIL ?? "").trim();
 if (!email) {
@@ -107,16 +114,24 @@ db.pragma("journal_mode = WAL");
 
 db.exec("PRAGMA foreign_keys = ON;");
 
+const existingUserRowSchema = z.object({
+	id: z.union([z.string(), z.number()]),
+});
+const existingAccountRowSchema = z.object({
+	id: z.union([z.string(), z.number()]),
+	password: z.string().nullable().optional(),
+});
+
 const ensureAdmin = db.transaction(() => {
 	const existingUser = db
 		.prepare(
 			"select id, email from auth_user where lower(email) = lower(?) limit 1"
 		)
 		.get(emailLower);
-	const existingUserId =
-		existingUser && typeof existingUser === "object" && "id" in existingUser
-			? String(existingUser.id)
-			: undefined;
+	const parsedUser = existingUserRowSchema.safeParse(existingUser);
+	const existingUserId = parsedUser.success
+		? String(parsedUser.data.id)
+		: undefined;
 
 	let userId;
 	if (existingUserId !== undefined) {
@@ -138,14 +153,12 @@ const ensureAdmin = db.transaction(() => {
 		)
 		.get(userId);
 
-	const account =
-		existingAccount && typeof existingAccount === "object"
-			? existingAccount
-			: undefined;
+	const parsedAccount = existingAccountRowSchema.safeParse(existingAccount);
+	const account = parsedAccount.success ? parsedAccount.data : undefined;
 	const hasPassword =
 		account !== undefined &&
-		"password" in account &&
-		typeof account.password === "string" &&
+		account.password !== null &&
+		account.password !== undefined &&
 		account.password.length > 0;
 
 	if (hasPassword && !args.forceResetPassword) {
@@ -157,10 +170,7 @@ const ensureAdmin = db.transaction(() => {
 		status: "needs_password",
 		email: emailLower,
 		userId,
-		existingAccountId:
-			account !== undefined && "id" in account
-				? String(account.id)
-				: null,
+		existingAccountId: account !== undefined ? String(account.id) : null,
 		password,
 	};
 });
@@ -174,8 +184,9 @@ if (result.status === "already") {
 	process.exit(0);
 }
 const { password, userId } = result;
-if (password === undefined || userId === undefined)
+if (password === undefined || userId === undefined) {
 	throw new Error("Invariant violated: a new password needs a user id.");
+}
 
 const passwordHash = await hashPassword(password);
 

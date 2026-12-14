@@ -22,9 +22,8 @@ import {
 	phoneBarFor,
 	tabActiveProps,
 	tabLinkClass,
-	type NavItem,
-	type PhoneBar,
 } from "./nav-items";
+import type { NavItem, PhoneBar } from "./nav-items";
 
 // One row from laptop width: brand, the areas as tabs, account. Narrower, the
 // tabs wrap to a second row; phones with more areas than fit a row get a
@@ -34,6 +33,20 @@ export function AppLayout({ children }: { children?: React.ReactNode }) {
 	const user = session.data?.user;
 	const items = navItemsFor(Boolean(user));
 	const phoneBar = phoneBarFor(items);
+	let accountControl: React.ReactNode = (
+		<Link
+			to="/login"
+			search={{}}
+			className="flex min-h-11 items-center px-2 text-sm"
+		>
+			Sign in
+		</Link>
+	);
+	if (user) {
+		accountControl = <AccountMenu user={user} />;
+	} else if (session.isPending) {
+		accountControl = null;
+	}
 	return (
 		<div>
 			<header className="border-b">
@@ -53,17 +66,7 @@ export function AppLayout({ children }: { children?: React.ReactNode }) {
 					)}
 					{/* Forks with search put its button here, before the account. */}
 					<div className="order-4 flex min-h-11 items-center">
-						{user ? (
-							<AccountMenu user={user} />
-						) : session.isPending ? null : (
-							<Link
-								to="/login"
-								search={{}}
-								className="flex min-h-11 items-center px-2 text-sm"
-							>
-								Sign in
-							</Link>
-						)}
+						{accountControl}
 					</div>
 				</div>
 			</header>
@@ -91,7 +94,7 @@ function Tabs({
 	items,
 	hiddenOnPhones,
 }: {
-	items: readonly NavItem[];
+	items: ReadonlyArray<NavItem>;
 	hiddenOnPhones: boolean;
 }) {
 	return (
@@ -150,7 +153,7 @@ function PhoneBarNav({ phoneBar }: { phoneBar: PhoneBar }) {
 
 // Names the current area when it is one of these, so the bar always shows
 // where you are.
-function MoreMenu({ items }: { items: readonly NavItem[] }) {
+function MoreMenu({ items }: { items: ReadonlyArray<NavItem> }) {
 	const navigate = useNavigate();
 	const matchRoute = useMatchRoute();
 	const current = items.find((item) =>

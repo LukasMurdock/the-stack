@@ -22,8 +22,9 @@ export function captureInvitationLink(basepath = appBasepath) {
 	if (
 		window.location.pathname !== invitationPath(basepath) ||
 		!window.location.hash
-	)
+	) {
 		return;
+	}
 	const token = acceptInvitationSchema.shape.token.safeParse(
 		window.location.hash.slice(1)
 	);
@@ -35,14 +36,19 @@ export function captureInvitationLink(basepath = appBasepath) {
 		window.location.pathname + window.location.search
 	);
 	try {
-		if (currentToken) sessionStorage.setItem(KEY, currentToken);
-		else sessionStorage.removeItem(KEY);
+		if (currentToken) {
+			sessionStorage.setItem(KEY, currentToken);
+		} else {
+			sessionStorage.removeItem(KEY);
+		}
 	} catch {
 		// Storage can be disabled. Keep this invitation in memory for SPA navigation.
 	}
 }
 export function invitationToken(): string | undefined {
-	if (initialized) return currentToken;
+	if (initialized) {
+		return currentToken;
+	}
 	initialized = true;
 	try {
 		const parsed = acceptInvitationSchema.shape.token.safeParse(

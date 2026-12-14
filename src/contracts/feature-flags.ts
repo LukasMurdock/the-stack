@@ -78,6 +78,7 @@ export type NumberFlag<Exposure extends FlagExposure = FlagExposure> =
 		readonly schema: z.ZodType<number>;
 	};
 export type ObjectFlag<
+	// oxlint-disable-next-line quality/no-unsafe-dictionary-type -- Upper bound for arbitrary Zod-validated object flag payloads.
 	Value extends Record<string, unknown> = Record<string, unknown>,
 	Exposure extends FlagExposure = FlagExposure,
 > = FlagMetadata<Exposure> & {
@@ -128,57 +129,83 @@ export function objectFlag<
 	return { ...spec, type: "object" };
 }
 
+function lookupFlag(
+	registry: FlagRegistry,
+	key: string
+): FlagDefinition | undefined {
+	return Object.hasOwn(registry, key) ? registry[key] : undefined;
+}
+
+function isFlagValue<Key extends FlagKey>(
+	_key: Key,
+	definition: FlagDefinition,
+	value: FlagDefinition["default"]
+): value is FlagDefinition["default"] & FlagValueOf<Key> {
+	return definition.schema.safeParse(value).success;
+}
+
 // The registry default of an app flag, typed by its key.
 export function flagDefault<Key extends FlagKey>(key: Key): FlagValueOf<Key> {
-	const registry: FlagRegistry = featureFlags;
-	const definition = registry[key];
-	if (definition === undefined)
+	const definition = lookupFlag(featureFlags, key);
+	if (definition === undefined) {
 		throw new Error(`Invariant violated: ${key} is not declared`);
-	// SAFETY: a definition's default satisfies its own schema (the registry
-	// test checks it), so it has that key's value type.
-	return definition.default as FlagValueOf<Key>;
+	}
+	const value = definition.default;
+	if (!isFlagValue(key, definition, value)) {
+		throw new Error(`Invariant violated: ${key} default fails its schema`);
+	}
+	return value;
 }
 
 export function clientFlagKeys<Registry extends FlagRegistry>(
 	registry: Registry
-): (keyof Registry & string)[] {
+): Array<keyof Registry & string> {
 	return Object.keys(registry).filter(
 		(key) => registry[key]?.exposure === "client"
 	);
 }
 
-type ClientFlagShape = {
+type ClientFlagFields = {
 	[Key in ClientFlagKey]: FeatureFlags[Key]["schema"];
 };
 
-function clientFlagShape(options: {
+function isClientFlagFields(
+	fields: Readonly<Record<string, z.ZodType>>,
+	keys: ReadonlyArray<string>
+): fields is ClientFlagFields {
+	return keys.every((key) => Object.hasOwn(fields, key));
+}
+
+function clientFlagFields(options: {
 	readonly fallback: "none" | "default";
-}): ClientFlagShape {
-	// Widened, so this also compiles while no flag is declared.
-	const registry: FlagRegistry = featureFlags;
-	const shape: Record<string, z.ZodType> = {};
-	for (const key of clientFlagKeys(registry)) {
-		const definition = registry[key];
-		if (definition === undefined) continue;
+}): ClientFlagFields {
+	const keys = clientFlagKeys(featureFlags);
+	const fields: Record<string, z.ZodType> = {};
+	for (const key of keys) {
+		const definition = lookupFlag(featureFlags, key);
+		if (definition === undefined) {
+			continue;
+		}
 		const schema: z.ZodType = definition.schema;
-		shape[key] =
+		fields[key] =
 			options.fallback === "default"
 				? schema.catch(definition.default)
 				: schema;
 	}
-	// SAFETY: the loop adds exactly the client keys, each with its own
-	// definition's schema (catch keeps the output type).
-	return shape as ClientFlagShape;
+	if (!isClientFlagFields(fields, keys)) {
+		throw new Error("Invariant violated: missing client flag schema");
+	}
+	return fields;
 }
 
 // GET /api/flags, as documented in OpenAPI.
 export const flagsResponseSchema = z.object({
-	flags: z.object(clientFlagShape({ fallback: "none" })),
+	flags: z.object(clientFlagFields({ fallback: "none" })),
 });
 // The browser's decoder: each value falls back to its default on its own, so
 // one bad or missing value (an older Worker mid-deploy) keeps the others.
 export const flagsClientSchema = z.object({
-	flags: z.object(clientFlagShape({ fallback: "default" })),
+	flags: z.object(clientFlagFields({ fallback: "default" })),
 });
 export type FlagsResponse = z.infer<typeof flagsResponseSchema>;
 
@@ -189,19 +216,23 @@ export type FlagProblem = { readonly key: string; readonly problem: string };
 export function flagRegistryProblems(
 	registry: FlagRegistry,
 	options: { readonly nowUnixMs: number }
-): FlagProblem[] {
-	const problems: FlagProblem[] = [];
+): Array<FlagProblem> {
+	const problems: Array<FlagProblem> = [];
 	const keys = Object.keys(registry);
-	if (keys.length > FLAG_COUNT_MAX)
+	if (keys.length > FLAG_COUNT_MAX) {
 		problems.push({
 			key: "*",
 			problem: `declares ${keys.length} flags; at most ${FLAG_COUNT_MAX} are allowed. Remove finished flags.`,
 		});
+	}
 	for (const key of keys) {
 		const definition = registry[key];
-		if (definition === undefined) continue;
-		for (const problem of definitionProblems(key, definition, options))
+		if (definition === undefined) {
+			continue;
+		}
+		for (const problem of definitionProblems(key, definition, options)) {
 			problems.push({ key, problem });
+		}
 	}
 	return problems;
 }
@@ -210,26 +241,28 @@ function definitionProblems(
 	key: string,
 	definition: FlagDefinition,
 	options: { readonly nowUnixMs: number }
-): string[] {
-	const problems: string[] = [];
-	if (key.length > FLAG_KEY_LENGTH_MAX)
+): Array<string> {
+	const problems: Array<string> = [];
+	if (key.length > FLAG_KEY_LENGTH_MAX) {
 		problems.push(`key is longer than ${FLAG_KEY_LENGTH_MAX} characters`);
-	if (!FLAG_KEY_PATTERN.test(key))
+	}
+	if (!FLAG_KEY_PATTERN.test(key)) {
 		problems.push("key must be lowercase kebab-case (a-z, 0-9, -)");
+	}
 	problems.push(
-		...textProblems("owner", definition.owner, FLAG_OWNER_LENGTH_MAX)
-	);
-	problems.push(
+		...textProblems("owner", definition.owner, FLAG_OWNER_LENGTH_MAX),
 		...textProblems(
 			"description",
 			definition.description,
 			FLAG_DESCRIPTION_LENGTH_MAX
 		)
 	);
-	if (!definition.schema.safeParse(definition.default).success)
+	if (!definition.schema.safeParse(definition.default).success) {
 		problems.push("default does not match the flag's schema");
-	if (typeof definition.default !== valueTypeOf(definition.type))
+	}
+	if (!matchesDeclaredFlagType(definition)) {
 		problems.push(`default is not a ${definition.type}`);
+	}
 	const expiresUnixMs = parseExpires(definition.expires);
 	if (expiresUnixMs === undefined) {
 		problems.push(
@@ -254,33 +287,43 @@ function textProblems(
 	name: string,
 	value: string,
 	lengthMax: number
-): string[] {
-	if (value.trim() === "") return [`${name} is empty`];
-	if (value.length > lengthMax)
+): Array<string> {
+	if (value.trim() === "") {
+		return [`${name} is empty`];
+	}
+	if (value.length > lengthMax) {
 		return [`${name} is longer than ${lengthMax} characters`];
+	}
 	return [];
 }
 
-function valueTypeOf(type: FlagDefinition["type"]): string {
-	switch (type) {
+function matchesDeclaredFlagType(definition: FlagDefinition): boolean {
+	switch (definition.type) {
 		case "boolean":
-			return "boolean";
+			return z.boolean().safeParse(definition.default).success;
 		case "string":
-			return "string";
+			return z.string().safeParse(definition.default).success;
 		case "number":
-			return "number";
+			return z.number().safeParse(definition.default).success;
 		case "object":
-			return "object";
+			return z
+				.record(z.string(), z.unknown())
+				.safeParse(definition.default).success;
 	}
 }
 
 // Start of the day in UTC, or undefined for anything but a real date: Date
 // would roll "2027-02-30" over to March.
 export function parseExpires(expires: string): number | undefined {
-	if (!EXPIRES_PATTERN.test(expires)) return undefined;
-	const unixMs = Date.parse(`${expires}T00:00:00Z`);
-	if (Number.isNaN(unixMs)) return undefined;
-	if (new Date(unixMs).toISOString().slice(0, 10) !== expires)
+	if (!EXPIRES_PATTERN.test(expires)) {
 		return undefined;
+	}
+	const unixMs = Date.parse(`${expires}T00:00:00Z`);
+	if (Number.isNaN(unixMs)) {
+		return undefined;
+	}
+	if (new Date(unixMs).toISOString().slice(0, 10) !== expires) {
+		return undefined;
+	}
 	return unixMs;
 }

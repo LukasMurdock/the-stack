@@ -84,37 +84,48 @@ function BackendHealthSection(props: { query: SummaryQuery }) {
 				</p>
 			) : null}
 
-			{!data ? (
-				query.isError ? (
-					<StatusCard>
-						<span>Couldn't load backend health.</span>
-						<Button
-							type="button"
-							variant="outline"
-							size="sm"
-							disabled={query.isFetching}
-							onClick={() => void query.refetch()}
-						>
-							Retry
-						</Button>
-					</StatusCard>
-				) : (
-					<StatusCard>Loading backend health…</StatusCard>
-				)
-			) : data.operations.state === "unavailable" ? (
-				<StatusCard>
-					<span>
-						<span className="font-medium text-foreground">
-							Unavailable.
-						</span>{" "}
-						{UNAVAILABLE_MESSAGES[data.operations.reason]}
-					</span>
-				</StatusCard>
-			) : (
-				<OperationsReady operations={data.operations} />
-			)}
+			<BackendHealthBody query={query} />
 		</section>
 	);
+}
+
+function BackendHealthBody(props: { query: SummaryQuery }) {
+	const { query } = props;
+	const data = query.data;
+	if (!data) {
+		if (query.isError) {
+			return (
+				<StatusCard>
+					<span>Couldn&apos;t load backend health.</span>
+					<Button
+						type="button"
+						variant="outline"
+						size="sm"
+						disabled={query.isFetching}
+						onClick={() => {
+							query.refetch();
+						}}
+					>
+						Retry
+					</Button>
+				</StatusCard>
+			);
+		}
+		return <StatusCard>Loading backend health…</StatusCard>;
+	}
+	if (data.operations.state === "unavailable") {
+		return (
+			<StatusCard>
+				<span>
+					<span className="font-medium text-foreground">
+						Unavailable.
+					</span>{" "}
+					{UNAVAILABLE_MESSAGES[data.operations.reason]}
+				</span>
+			</StatusCard>
+		);
+	}
+	return <OperationsReady operations={data.operations} />;
 }
 
 function StatusCard(props: { children: ReactNode }) {

@@ -4,8 +4,9 @@ import { headerSessionSchema } from "../../src/contracts/auth";
 import { turretComplianceSchema } from "../../src/contracts/turret-policy";
 import { normalizeTurretCompliance } from "../../src/worker/turret/compliance";
 import { turretInitResponseSchema } from "../../src/contracts/turret";
-import { ApiError, jsonOrThrow } from "../../src/react-app/api";
+import { jsonOrThrow } from "../../src/react-app/api";
 import { decodeReplayEvents } from "../../src/react-app/features/turret/session/replayLoader";
+import { turretApp } from "../../src/worker/api/routes/turret";
 
 test("header sessions reject malformed user fields before reaching Astro locals", () => {
 	assert.deepEqual(
@@ -26,7 +27,7 @@ test("replay initialization uses the same parsed contract on the server and clie
 	const payload = {
 		session_id: "session",
 		upload_token: "token",
-		upload_expires_at: Date.now() + 60000,
+		upload_expires_at: Date.now() + 60_000,
 		policy_version: "v1",
 		rrweb: { maskAllInputs: true },
 	};
@@ -71,8 +72,7 @@ test("replay initialization uses the same parsed contract on the server and clie
 	);
 });
 
-test("shared replay schemas loaded before the server still generate OpenAPI", async () => {
-	const { turretApp } = await import("../../src/worker/api/routes/turret");
+test("shared replay schemas loaded before the server still generate OpenAPI", () => {
 	const document = turretApp.getOpenAPIDocument({
 		openapi: "3.0.0",
 		info: { title: "Replay contracts", version: "1" },
@@ -96,7 +96,7 @@ test("replay envelopes preserve rrweb payloads and reject invalid tags, timestam
 		null,
 		{ ...event, type: 8 },
 		{ ...event, type: 1.5 },
-		{ ...event, timestamp: NaN },
+		{ ...event, timestamp: Number.NaN },
 		{ type: 6, timestamp: 123 },
 	]) {
 		assert.throws(
@@ -114,9 +114,10 @@ test("API error messages never treat arbitrary JSON fields as strings", async ()
 	]) {
 		await assert.rejects(
 			jsonOrThrow(new Response(JSON.stringify(payload), { status: 500 })),
-			(error: unknown) =>
-				error instanceof ApiError &&
-				error.message === "Request failed: 500"
+			{
+				name: "ApiError",
+				message: "Request failed: 500",
+			}
 		);
 	}
 	await assert.rejects(
@@ -125,9 +126,10 @@ test("API error messages never treat arbitrary JSON fields as strings", async ()
 				status: 403,
 			})
 		),
-		(error: unknown) =>
-			error instanceof ApiError &&
-			error.message === "Forbidden" &&
-			error.status === 403
+		{
+			name: "ApiError",
+			message: "Forbidden",
+			status: 403,
+		}
 	);
 });

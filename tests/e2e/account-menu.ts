@@ -1,4 +1,5 @@
-import { expect, type Page } from "@playwright/test";
+import { expect } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
 // Sign out, Account, Admin and API docs live in the header's account menu.
 // The root draws the header once, so it is not remounted after sign-in and an

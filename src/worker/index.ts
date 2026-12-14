@@ -3,15 +3,14 @@ import { trimTrailingSlash } from "hono/trailing-slash";
 import { observeRequest } from "./observability/request";
 import type { OperationEnvironment } from "./observability/metrics";
 import type { AnalyticsSqlBinding } from "./observability/summary";
-import { api, apiRoutes } from "./api";
+import type { apiRoutes } from "./api";
+import { api } from "./api";
 import { runScheduledCleanup } from "./scheduled-cleanup";
-import { createAuth, type AuthEnv } from "./auth";
+import { createAuth } from "./auth";
+import type { AuthEnv } from "./auth";
 import type { SecretName } from "../contracts/secrets";
-import {
-	resolveSecrets,
-	withResolvedSecrets,
-	type SecretSources,
-} from "./secrets";
+import { resolveSecrets, withResolvedSecrets } from "./secrets";
+import type { SecretSources } from "./secrets";
 
 // What route code sees: every secret already resolved to a string or absent.
 export type Bindings = AuthEnv &
@@ -44,7 +43,9 @@ function isLocalOrDevEnvironment(appEnv: string | undefined): boolean {
 }
 
 function resolveAppOrigin(appUrl: string | undefined): string | null {
-	if (!appUrl) return null;
+	if (!appUrl) {
+		return null;
+	}
 	try {
 		return new URL(appUrl).origin;
 	} catch {
@@ -59,7 +60,9 @@ function resolveAllowedCorsOrigins(env: {
 	const allowed = new Set<string>();
 
 	const appOrigin = resolveAppOrigin(env.APP_URL);
-	if (appOrigin) allowed.add(appOrigin);
+	if (appOrigin) {
+		allowed.add(appOrigin);
+	}
 
 	if (isLocalOrDevEnvironment(env.APP_ENV)) {
 		for (const origin of LOCAL_DEV_CORS_ORIGINS) {
@@ -128,6 +131,7 @@ app.route("/api", api);
 
 app.onError((err, c) => {
 	// Keep the Error object so Cloudflare Issues receives its original stack.
+	// oxlint-disable-next-line no-console -- Cloudflare Issues reads raw Error objects from console.error
 	console.error(err);
 
 	return c.json(

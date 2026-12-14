@@ -1,8 +1,6 @@
 import { can, canManageMember } from "@/features/organizations/policy";
-import {
-	changeMemberSchema,
-	type memberSchema,
-} from "@/contracts/organizations";
+import { changeMemberSchema } from "@/contracts/organizations";
+import type { memberSchema } from "@/contracts/organizations";
 import type { z } from "zod";
 import { createFileRoute } from "@tanstack/react-router";
 import {
@@ -68,7 +66,9 @@ function MembersPage() {
 			change.mutate({ userId: member.userId, role });
 		},
 		onRemove: (member: Member) => {
-			if (!window.confirm(copy.confirmRemove(member.name))) return;
+			if (!window.confirm(copy.confirmRemove(member.name))) {
+				return;
+			}
 			change.reset();
 			remove.mutate(member.userId);
 		},
@@ -124,7 +124,7 @@ function memberActions(
 		onRole: (member: Member, role: AssignableRole) => void;
 		onRemove: (member: Member) => void;
 	}
-): OverflowItem[] {
+): Array<OverflowItem> {
 	return [
 		...changeMemberSchema.shape.role.options
 			.filter((role) => role !== member.role)
@@ -148,7 +148,7 @@ function MemberRow({
 	actions,
 }: {
 	member: Member;
-	actions: OverflowItem[] | null;
+	actions: Array<OverflowItem> | null;
 }) {
 	return (
 		<li className={unitRowStaticClass}>

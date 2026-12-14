@@ -30,13 +30,19 @@ if (parsed.error) {
 }
 // Local setup and the Worker must agree even if the shell exports another secret.
 const localSecret = parsed.parsed?.BETTER_AUTH_SECRET;
-if (localSecret !== undefined) process.env.BETTER_AUTH_SECRET = localSecret;
+if (localSecret !== undefined) {
+	process.env.BETTER_AUTH_SECRET = localSecret;
+}
 
 const requiredKeys = ["BETTER_AUTH_SECRET", "APP_URL", "ADMIN_EMAIL"];
 const missing = requiredKeys.filter((key) => {
 	const value = process.env[key];
-	if (!value) return true;
-	if (value === "replace-me") return true;
+	if (!value) {
+		return true;
+	}
+	if (value === "replace-me") {
+		return true;
+	}
 	return false;
 });
 

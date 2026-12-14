@@ -10,12 +10,13 @@ import { SECRET_NAMES } from "../../src/contracts/secrets.ts";
 test("generated worker types never include secrets from a local .env", () => {
 	const types = readFileSync("worker-configuration.d.ts", "utf8");
 	assert.match(types, /--env-file=config\/typegen\.env/);
-	for (const name of SECRET_NAMES)
+	for (const name of SECRET_NAMES) {
 		assert.doesNotMatch(
 			types,
 			new RegExp(`^\\s*${name}: string;`, "m"),
 			`${name} leaked into worker-configuration.d.ts`
 		);
+	}
 });
 
 test("the typegen env file stays empty of variables", () => {

@@ -4,8 +4,8 @@ import {
 	accountRoleSchema,
 	createUserSchema,
 	createdUserResponseSchema,
-	type CreateUserInput,
 } from "../../../contracts/admin-users";
+import type { CreateUserInput } from "../../../contracts/admin-users";
 import { Button } from "@/components/ui/button";
 import {
 	Dialog,
@@ -42,7 +42,9 @@ export function CreateUserDialog() {
 			onOpenChange={setOpen}
 			// Drop the password once the closing animation has finished.
 			onOpenChangeComplete={(isOpen) => {
-				if (!isOpen) setState({ kind: "form" });
+				if (!isOpen) {
+					setState({ kind: "form" });
+				}
 			}}
 		>
 			<DialogTrigger render={<Button type="button" />}>
@@ -150,7 +152,9 @@ function RoleField(props: {
 						const parsed = accountRoleSchema.safeParse(
 							event.target.value
 						);
-						if (parsed.success) props.onChange(parsed.data);
+						if (parsed.success) {
+							props.onChange(parsed.data);
+						}
 					}}
 				>
 					{accountRoleSchema.options.map((option) => (
@@ -214,7 +218,7 @@ function StartingPassword(props: { created: CreatedUser; onDone: () => void }) {
 			</div>
 			<p className="text-xs text-muted-foreground">
 				They sign in at /app/login with {user.email}. If it is lost, set
-				a new one from the user's page.
+				a new one from the user&apos;s page.
 			</p>
 			<DialogFooter>
 				<Button type="button" onClick={props.onDone}>

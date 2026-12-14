@@ -1,11 +1,13 @@
 import { testBindings, unavailableD1 } from "../helpers/worker";
 import assert from "node:assert/strict";
-import test, { type TestContext } from "node:test";
+import test from "node:test";
+import type { TestContext } from "node:test";
 import {
 	sendEmail,
 	resolveEmailTransport,
-	type EmailEnvironment,
 } from "../../src/worker/email/send-email";
+import type { EmailEnvironment } from "../../src/worker/email/send-email";
+import { sendAuthEmail } from "../../src/worker/email/auth-email";
 import { createAuth } from "../../src/worker/auth";
 import type {
 	ObservabilityContext,
@@ -24,10 +26,10 @@ const production = {
 	EMAIL_FROM_NAME: "The Stack",
 };
 function tracing() {
-	const errors: unknown[] = [];
+	const errors: Array<unknown> = [];
 	const attributes: TraceAttributes = {};
-	const names: string[] = [];
-	const pending: Promise<unknown>[] = [];
+	const names: Array<string> = [];
+	const pending: Array<Promise<unknown>> = [];
 	const ctx: ObservabilityContext = {
 		waitUntil(operation) {
 			pending.push(operation);
@@ -50,11 +52,12 @@ function tracing() {
 }
 
 function captureLogs(t: TestContext) {
-	const logs: unknown[][] = [];
-	for (const method of ["log", "info", "error", "warn"] as const)
-		t.mock.method(console, method, (...args: unknown[]) => {
+	const logs: Array<Array<unknown>> = [];
+	for (const method of ["log", "info", "error", "warn"] as const) {
+		t.mock.method(console, method, (...args: Array<unknown>) => {
 			logs.push(args);
 		});
+	}
 	return logs;
 }
 
@@ -118,11 +121,12 @@ test("local email is log-only even with credentials and log mode cannot reach pr
 		transport: "log",
 	});
 	assert.equal(sends, 0);
-	for (const EMAIL_TRANSPORT of ["log", "typo"])
+	for (const EMAIL_TRANSPORT of ["log", "typo"]) {
 		await assert.rejects(
 			sendEmail({ ...message, env: { ...production, EMAIL_TRANSPORT } }),
 			{ code: "E_EMAIL_CONFIGURATION" }
 		);
+	}
 	await assert.rejects(
 		sendEmail({ ...message, env: production }),
 		/SEND_EMAIL binding/
@@ -177,7 +181,6 @@ test("legacy sender display names remain supported and header injection is rejec
 		SEND_EMAIL: {
 			async send(input) {
 				sends++;
-				assert.equal(input.from && typeof input.from, "object");
 				assert.deepEqual(input.from, {
 					email: "sender@example.com",
 					name: "Existing Project",
@@ -257,7 +260,7 @@ test("explicit Resend transport retains error tracing and validates acceptance I
 test("Better Auth callbacks render both email types, schedule delivery, and keep failures private", async (t) => {
 	const logs = captureLogs(t);
 	const trace = tracing();
-	const messages: EmailMessageBuilder[] = [];
+	const messages: Array<EmailMessageBuilder> = [];
 	const env = testBindings({
 		...production,
 		PRODUCT_NAME: "Starter",
@@ -269,8 +272,9 @@ test("Better Auth callbacks render both email types, schedule delivery, and keep
 		CF_VERSION_METADATA: { id: "release-1", tag: "", timestamp: "" },
 		SEND_EMAIL: {
 			async send(input: EmailMessage | EmailMessageBuilder) {
-				if (!("subject" in input))
+				if (!("subject" in input)) {
 					throw new Error("Expected email builder");
+				}
 				messages.push(input);
 				return { messageId: "accepted-id" };
 			},
@@ -327,7 +331,6 @@ test("Better Auth callbacks render both email types, schedule delivery, and keep
 
 test("auth URLs appear only for local log mode and production configuration failures are observable", async (t) => {
 	const logs = captureLogs(t);
-	const { sendAuthEmail } = await import("../../src/worker/email/auth-email");
 	const options = {
 		type: "verify-email" as const,
 		to: "user@example.net",

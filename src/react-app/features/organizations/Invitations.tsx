@@ -1,8 +1,6 @@
 import { invitationLink } from "./invitationToken";
-import {
-	inviteMemberSchema,
-	type invitationsResponseSchema,
-} from "../../../contracts/organizations";
+import { inviteMemberSchema } from "../../../contracts/organizations";
+import type { invitationsResponseSchema } from "../../../contracts/organizations";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import type { z } from "zod";
@@ -117,7 +115,9 @@ function InviteForm({
 				const role = inviteMemberSchema.shape.role.safeParse(
 					fields.get("role")
 				);
-				if (!role.success) return;
+				if (!role.success) {
+					return;
+				}
 				onInvite(
 					{
 						email: String(fields.get("email") ?? ""),

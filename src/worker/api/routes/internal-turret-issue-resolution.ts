@@ -167,9 +167,10 @@ export const routes = app
 				ORDER BY created_at DESC, rowid DESC
 				LIMIT ${ACTIVITY_MAX}
 			`);
-			const activity = rows.map(({ detailJson, ...row }) =>
-				ActivitySchema.parse({ ...row, detail: JSON.parse(detailJson) })
-			);
+			const activity = rows.map(({ detailJson, ...row }) => {
+				const detail: unknown = JSON.parse(detailJson);
+				return ActivitySchema.parse({ ...row, detail });
+			});
 			return c.json({ activity }, 200);
 		}
 	)
@@ -228,12 +229,14 @@ export const routes = app
 					now: Date.now(),
 				}),
 			]);
-			if (result === undefined)
+			if (result === undefined) {
 				throw new Error(
 					"Invariant violated: one result per statement."
 				);
-			if (result.meta.changes === 0)
+			}
+			if (result.meta.changes === 0) {
 				return c.json({ error: "Not Found" }, 404);
+			}
 			return c.json({ ok: true as const }, 200);
 		}
 	)
@@ -306,8 +309,9 @@ export const routes = app
 			if (
 				(results.at(-1)?.meta.changes ?? 0) === 0 &&
 				!(await issueExists(c.env.TURRET_DB, fingerprint))
-			)
+			) {
 				return c.json({ error: "Not Found" }, 404);
+			}
 			return c.json({ ok: true as const }, 200);
 		}
 	)

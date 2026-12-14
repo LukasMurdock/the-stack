@@ -17,6 +17,8 @@ import {
 import { createOrganization } from "../../src/features/organizations/operations";
 import { productFixture } from "../helpers/product";
 import { testBindings } from "../helpers/worker";
+import { captureFormattedLogs } from "../helpers/json";
+import type { JsonValue } from "../helpers/json";
 
 const origin = "http://localhost:4321";
 const context = { waitUntil() {}, passThroughOnException() {}, props: {} };
@@ -48,12 +50,13 @@ async function adminUsersFixture(t: test.TestContext) {
 		.prepare("update auth_user set role = 'admin' where id = 'owner'")
 		.run();
 	const passwordHash = await hashPassword(fixturePassword);
-	for (const id of ["owner", "viewer"])
+	for (const id of ["owner", "viewer"]) {
 		f.sqlite
 			.prepare(
 				"insert into auth_account (id, account_id, provider_id, user_id, password, updated_at) values (?, ?, 'credential', ?, ?, ?)"
 			)
 			.run(crypto.randomUUID(), id, id, passwordHash, Date.now());
+	}
 	const auth = createAuth(env);
 	async function tokenFor(email: string, password = fixturePassword) {
 		const signedIn = await auth.api.signInEmail({
@@ -65,14 +68,16 @@ async function adminUsersFixture(t: test.TestContext) {
 	const app = new Hono<{ Bindings: Bindings }>();
 	app.route("/api", api);
 	function createUser(
-		body: unknown,
+		body: JsonValue,
 		options: { token?: string; origin?: string } = {}
 	) {
-		const headers: Record<string, string> = {
+		const headers = new Headers({
 			"Content-Type": "application/json",
 			Origin: options.origin ?? origin,
-		};
-		if (options.token) headers.Authorization = `Bearer ${options.token}`;
+		});
+		if (options.token) {
+			headers.set("Authorization", `Bearer ${options.token}`);
+		}
 		return app.request(
 			`${origin}/api/internal/users`,
 			{ method: "POST", headers, body: JSON.stringify(body) },
@@ -123,7 +128,7 @@ test("only an administrator on the app origin can create users", async (t) => {
 test("create-user input is validated and strict", async (t) => {
 	const { tokenFor, createUser } = await adminUsersFixture(t);
 	const token = await tokenFor("owner@example.test");
-	const invalid: ReadonlyArray<readonly [string, unknown, string]> = [
+	const invalid: ReadonlyArray<readonly [string, JsonValue, string]> = [
 		["empty name", { ...validInput, name: "   " }, "name"],
 		["long name", { ...validInput, name: "x".repeat(121) }, "name"],
 		["malformed email", { ...validInput, email: "not-an-email" }, "email"],
@@ -155,11 +160,12 @@ test("create-user input is validated and strict", async (t) => {
 		assert.equal(response.status, 400, label);
 		const { error } = productErrorSchema.parse(await response.json());
 		assert.equal(error.code, "invalid_input", label);
-		if (field)
+		if (field) {
 			assert.ok(
 				error.fields?.[field],
 				`${label}: ${JSON.stringify(error.fields)}`
 			);
+		}
 	}
 	const duplicate = await createUser(
 		{ ...validInput, email: "VIEWER@example.test" },
@@ -180,17 +186,7 @@ test("create-user input is validated and strict", async (t) => {
 
 test("an administrator creates a user who signs in with the starting password shown once", async (t) => {
 	const { f, auth, tokenFor, createUser } = await adminUsersFixture(t);
-	const logged: string[] = [];
-	for (const method of ["log", "info", "warn", "error", "debug"] as const)
-		t.mock.method(console, method, (...args: unknown[]) => {
-			logged.push(
-				args
-					.map((arg) =>
-						typeof arg === "string" ? arg : JSON.stringify(arg)
-					)
-					.join(" ")
-			);
-		});
+	const logged = captureFormattedLogs(t);
 	const response = await createUser(validInput, {
 		token: await tokenFor("owner@example.test"),
 	});

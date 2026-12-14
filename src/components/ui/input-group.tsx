@@ -1,14 +1,15 @@
 "use client";
 
-import * as React from "react";
-import { cva, type VariantProps } from "class-variance-authority";
+import type { ComponentProps } from "react";
+import { cva } from "class-variance-authority";
+import type { VariantProps } from "class-variance-authority";
 
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 
-function InputGroup({ className, ...props }: React.ComponentProps<"div">) {
+function InputGroup({ className, ...props }: ComponentProps<"div">) {
 	return (
 		<div
 			data-slot="input-group"
@@ -43,11 +44,15 @@ const inputGroupAddonVariants = cva(
 	}
 );
 
+function isElement(target: EventTarget): target is Element {
+	return Object.prototype.isPrototypeOf.call(Element.prototype, target);
+}
+
 function InputGroupAddon({
 	className,
 	align = "inline-start",
 	...props
-}: React.ComponentProps<"div"> & VariantProps<typeof inputGroupAddonVariants>) {
+}: ComponentProps<"div"> & VariantProps<typeof inputGroupAddonVariants>) {
 	return (
 		<div
 			role="group"
@@ -55,7 +60,7 @@ function InputGroupAddon({
 			data-align={align}
 			className={cn(inputGroupAddonVariants({ align }), className)}
 			onClick={(e) => {
-				if (e.target instanceof Element && e.target.closest("button")) {
+				if (isElement(e.target) && e.target.closest("button")) {
 					return;
 				}
 				e.currentTarget.parentElement?.querySelector("input")?.focus();
@@ -88,7 +93,7 @@ function InputGroupButton({
 	variant = "ghost",
 	size = "xs",
 	...props
-}: Omit<React.ComponentProps<typeof Button>, "size" | "type"> &
+}: Omit<ComponentProps<typeof Button>, "size" | "type"> &
 	VariantProps<typeof inputGroupButtonVariants> & {
 		type?: "button" | "submit" | "reset";
 	}) {
@@ -103,7 +108,7 @@ function InputGroupButton({
 	);
 }
 
-function InputGroupText({ className, ...props }: React.ComponentProps<"span">) {
+function InputGroupText({ className, ...props }: ComponentProps<"span">) {
 	return (
 		<span
 			className={cn(
@@ -115,10 +120,7 @@ function InputGroupText({ className, ...props }: React.ComponentProps<"span">) {
 	);
 }
 
-function InputGroupInput({
-	className,
-	...props
-}: React.ComponentProps<"input">) {
+function InputGroupInput({ className, ...props }: ComponentProps<"input">) {
 	return (
 		<Input
 			data-slot="input-group-control"
@@ -134,7 +136,7 @@ function InputGroupInput({
 function InputGroupTextarea({
 	className,
 	...props
-}: React.ComponentProps<"textarea">) {
+}: ComponentProps<"textarea">) {
 	return (
 		<Textarea
 			data-slot="input-group-control"

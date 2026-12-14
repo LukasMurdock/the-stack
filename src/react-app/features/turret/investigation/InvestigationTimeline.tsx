@@ -12,11 +12,8 @@ import type {
 } from "../queries";
 import { RequestBreadcrumbRow } from "../session/RequestBreadcrumbRow";
 import { formatConsolePayload } from "../session/useReplayPlayer";
-import {
-	formatOffset,
-	type InvestigationFocus,
-	type TimelineEntry,
-} from "./timeline";
+import { formatOffset } from "./timeline";
+import type { InvestigationFocus, TimelineEntry } from "./timeline";
 
 type Entry = TimelineEntry<
 	TurretReplaySessionError,
@@ -37,11 +34,11 @@ type LinkReport = {
 };
 
 export function InvestigationTimeline(props: {
-	entries: Entry[];
+	entries: Array<Entry>;
 	focus: InvestigationFocus;
 	fingerprint: string;
 	matchedRequestId: string | null;
-	spansByBreadcrumbId: Record<string, TurretRequestSpan[]>;
+	spansByBreadcrumbId: Record<string, Array<TurretRequestSpan>>;
 	replay: { ready: boolean; onJump: (ts: number) => void };
 	linkReport: LinkReport;
 }) {
@@ -139,6 +136,46 @@ function IssueLink(props: { fingerprint: string; children: string }) {
 	);
 }
 
+function FeedbackEntryLinkStatus(props: {
+	feedbackId: string;
+	linkedTo: string | null;
+	focus: InvestigationFocus;
+	fingerprint: string;
+	linkReport: LinkReport;
+}) {
+	if (
+		props.focus.kind === "feedback" &&
+		props.feedbackId === props.focus.id
+	) {
+		return <Badge variant="destructive">This report</Badge>;
+	}
+	if (props.linkedTo === props.fingerprint) {
+		return (
+			<span className="text-xs text-muted-foreground">
+				Linked to this issue
+			</span>
+		);
+	}
+	return (
+		<>
+			{props.linkedTo ? (
+				<IssueLink fingerprint={props.linkedTo}>
+					Linked to another issue
+				</IssueLink>
+			) : null}
+			<Button
+				type="button"
+				variant="outline"
+				size="xs"
+				disabled={props.linkReport.pending}
+				onClick={() => props.linkReport.onLink(props.feedbackId)}
+			>
+				{props.linkedTo ? "Move to this issue" : "Link to this issue"}
+			</Button>
+		</>
+	);
+}
+
 function TimelineEntryLabel(props: {
 	entry: Entry;
 	focus: InvestigationFocus;
@@ -146,58 +183,43 @@ function TimelineEntryLabel(props: {
 	linkReport: LinkReport;
 }) {
 	const { entry, focus, fingerprint } = props;
-	if (entry.kind === "console")
+	if (entry.kind === "console") {
 		return (
 			<span className="text-xs text-muted-foreground">
 				{entry.value.level}
 			</span>
 		);
+	}
 	if (entry.kind === "feedback") {
-		const linkedTo = entry.value.issueFingerprint;
 		return (
 			<>
 				<span className="text-xs text-muted-foreground">
 					{entry.value.kind} · {entry.value.status}
 				</span>
-				{focus.kind === "feedback" && entry.value.id === focus.id ? (
-					<Badge variant="destructive">This report</Badge>
-				) : linkedTo === fingerprint ? (
-					<span className="text-xs text-muted-foreground">
-						Linked to this issue
-					</span>
-				) : (
-					<>
-						{linkedTo ? (
-							<IssueLink fingerprint={linkedTo}>
-								Linked to another issue
-							</IssueLink>
-						) : null}
-						<Button
-							type="button"
-							variant="outline"
-							size="xs"
-							disabled={props.linkReport.pending}
-							onClick={() =>
-								props.linkReport.onLink(entry.value.id)
-							}
-						>
-							{linkedTo
-								? "Move to this issue"
-								: "Link to this issue"}
-						</Button>
-					</>
-				)}
+				<FeedbackEntryLinkStatus
+					feedbackId={entry.value.id}
+					linkedTo={entry.value.issueFingerprint}
+					focus={focus}
+					fingerprint={fingerprint}
+					linkReport={props.linkReport}
+				/>
 			</>
 		);
 	}
-	if (entry.kind !== "error") return null;
-	if (focus.kind === "error" && entry.value.id === focus.id)
+	if (entry.kind !== "error") {
+		return null;
+	}
+	if (focus.kind === "error" && entry.value.id === focus.id) {
 		return <Badge variant="destructive">This occurrence</Badge>;
-	if (entry.value.fingerprint === fingerprint)
+	}
+	if (entry.value.fingerprint === fingerprint) {
 		return (
 			<span className="text-xs text-muted-foreground">Same issue</span>
 		);
-	if (!entry.value.fingerprint) return null;
+	}
+	if (!entry.value.fingerprint) {
+		return null;
+	}
 	return (
 		<IssueLink fingerprint={entry.value.fingerprint}>
 			Open its issue

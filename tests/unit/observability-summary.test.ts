@@ -6,15 +6,16 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import Database from "better-sqlite3";
 import { routes } from "../../src/worker/api/routes/internal-turret-summary";
-import {
-	loadTurretSummary,
-	type AnalyticsSqlBinding,
-} from "../../src/worker/observability/summary";
+import { loadTurretSummary } from "../../src/worker/observability/summary";
+import type { AnalyticsSqlBinding } from "../../src/worker/observability/summary";
 
 test("operational metrics retain the persisted v1 layout", () => {
 	// These literal positions describe historical data, independently of the encoder's layout declaration.
-	const points: { indexes: string[]; blobs: string[]; doubles: number[] }[] =
-		[];
+	const points: Array<{
+		indexes: Array<string>;
+		blobs: Array<string>;
+		doubles: Array<number>;
+	}> = [];
 	for (const [status, durationMs] of [
 		[503, 125],
 		[200, 1500],
@@ -89,8 +90,9 @@ test("hourly replay totals include all sessions and use half-open boundaries", a
 	const insert = sqlite.prepare(
 		"INSERT INTO turret_sessions VALUES (?, ?, ?)"
 	);
-	for (let i = 0; i < 25; i++)
+	for (let i = 0; i < 25; i++) {
 		insert.run(from + i, i < 12 ? 1 : 0, i < 4 ? 1 : 0);
+	}
 	insert.run(from - 1, 1, 1);
 	insert.run(to, 1, 1);
 	const result = await loadTurretSummary({ TURRET_DB: db }, now);
@@ -116,8 +118,10 @@ test("hourly replay totals include all sessions and use half-open boundaries", a
 });
 
 test("operational queries are fixed, bounded, parameterized and coalesced", async () => {
-	const calls: { query: string; params: Record<string, string | number> }[] =
-		[];
+	const calls: Array<{
+		query: string;
+		params: Record<string, string | number>;
+	}> = [];
 	const binding: AnalyticsSqlBinding = {
 		async query(input: (typeof calls)[number]) {
 			calls.push(input);

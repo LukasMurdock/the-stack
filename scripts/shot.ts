@@ -4,14 +4,9 @@
 
 import { mkdirSync, statSync } from "node:fs";
 import path from "node:path";
+import { chromium } from "@playwright/test";
+import type { BrowserContext, Page } from "@playwright/test";
 import {
-	type BrowserContext,
-	chromium,
-	errors,
-	type Page,
-} from "@playwright/test";
-import {
-	type Command,
 	CommandError,
 	isEntryPoint,
 	parseBoundedInteger,
@@ -19,25 +14,24 @@ import {
 	runCli,
 	UsageError,
 } from "./lib/cli.ts";
+import type { Command } from "./lib/cli.ts";
 import {
 	asUsage,
 	credentialsFor,
-	type Identity,
 	PAGE_BASE_PATH,
 	parseIdentity,
 	resolveAppPath,
-	type ServerKind,
-	type Session,
 	signIn,
 	withServer,
 } from "./lib/local-app.ts";
+import type { Identity, ServerKind, Session } from "./lib/local-app.ts";
 
 // Screenshots are for looking at; more pages than this is a crawl.
 export const SHOT_PATHS_MAX = 20;
 export const SHOT_VIEWPORTS_MAX = 3;
 export const SHOT_OUT_DIR_DEFAULT = path.join(".wrangler", "shots");
 const VIEWPORT_PIXELS_MIN = 200;
-const VIEWPORT_PIXELS_MAX = 4_096;
+const VIEWPORT_PIXELS_MAX = 4096;
 const NAVIGATION_TIMEOUT_MS = 30_000;
 // Long enough for the SPA's queries; a page still loading after this is
 // photographed as it is, with a note.
@@ -75,21 +69,21 @@ export type ShotTarget = {
 };
 
 export type ShotOptions = {
-	readonly targets: readonly ShotTarget[];
+	readonly targets: ReadonlyArray<ShotTarget>;
 	readonly identity: Identity;
-	readonly viewports: readonly Viewport[];
+	readonly viewports: ReadonlyArray<Viewport>;
 	readonly outDir: string;
 	readonly fullPage: boolean;
 	readonly server: ServerKind;
 };
 
-const NAMED_VIEWPORTS: readonly Viewport[] = [
+const NAMED_VIEWPORTS: ReadonlyArray<Viewport> = [
 	{ name: "phone", width: 390, height: 844, mobile: true },
 	{ name: "desktop", width: 1440, height: 900, mobile: false },
 ];
 
 export function parseShotOptions(
-	argv: readonly string[]
+	argv: ReadonlyArray<string>
 ): Command<ShotOptions> {
 	const { values, positionals } = parseCommandLine(argv, {
 		as: { type: "string" },
@@ -99,20 +93,27 @@ export function parseShotOptions(
 		e2e: { type: "boolean" },
 		help: { type: "boolean", short: "h" },
 	});
-	if (values.help === true) return { kind: "help" };
-	if (positionals.length === 0)
+	if (values.help === true) {
+		return { kind: "help" };
+	}
+	if (positionals.length === 0) {
 		throw new UsageError("Give at least one path to screenshot.");
+	}
 	const paths = [
 		...new Set(positionals.map((p) => resolveAppPath(p, PAGE_BASE_PATH))),
 	];
-	if (paths.length > SHOT_PATHS_MAX)
+	if (paths.length > SHOT_PATHS_MAX) {
 		throw new UsageError(
 			`At most ${SHOT_PATHS_MAX} paths per run, got ${paths.length}.`
 		);
+	}
 	const viewportValues = values.viewport ?? ["desktop"];
-	if (viewportValues.length > SHOT_VIEWPORTS_MAX)
+	if (viewportValues.length > SHOT_VIEWPORTS_MAX) {
 		throw new UsageError(`At most ${SHOT_VIEWPORTS_MAX} --viewport sizes.`);
-	if (values.out === "") throw new UsageError("--out cannot be empty.");
+	}
+	if (values.out === "") {
+		throw new UsageError("--out cannot be empty.");
+	}
 	return {
 		kind: "run",
 		options: {
@@ -128,12 +129,15 @@ export function parseShotOptions(
 
 export function parseViewport(value: string): Viewport {
 	const named = NAMED_VIEWPORTS.find((viewport) => viewport.name === value);
-	if (named !== undefined) return named;
+	if (named !== undefined) {
+		return named;
+	}
 	const match = /^(\d+)x(\d+)$/.exec(value);
-	if (match === null)
+	if (match === null) {
 		throw new UsageError(
 			`--viewport must be phone, desktop or <W>x<H>, got "${value}".`
 		);
+	}
 	const bounds = { min: VIEWPORT_PIXELS_MIN, max: VIEWPORT_PIXELS_MAX };
 	const width = parseBoundedInteger(match[1] ?? "", {
 		name: "--viewport width",
@@ -148,18 +152,19 @@ export function parseViewport(value: string): Viewport {
 
 // One file stem per path, unique within the run: "/app/organizations" ->
 // "app-organizations", "/" -> "home".
-export function shotTargets(paths: readonly string[]): ShotTarget[] {
+export function shotTargets(paths: ReadonlyArray<string>): Array<ShotTarget> {
 	const used = new Set<string>();
-	const targets: ShotTarget[] = [];
+	const targets: Array<ShotTarget> = [];
 	for (const appPath of paths) {
 		const slug =
 			appPath
 				.toLowerCase()
-				.replace(/[^a-z0-9]+/g, "-")
-				.replace(/^-+|-+$/g, "") || "home";
+				.replaceAll(/[^a-z0-9]+/g, "-")
+				.replaceAll(/^-+|-+$/g, "") || "home";
 		let fileStem = slug;
-		for (let suffix = 2; used.has(fileStem); suffix += 1)
+		for (let suffix = 2; used.has(fileStem); suffix += 1) {
 			fileStem = `${slug}-${suffix}`;
+		}
 		used.add(fileStem);
 		targets.push({ path: appPath, fileStem });
 	}
@@ -172,16 +177,16 @@ export type PageReport = {
 	readonly status: number | null;
 	readonly navigationError: string | null;
 	readonly settled: boolean;
-	readonly uncaughtErrors: readonly string[];
-	readonly consoleErrors: readonly string[];
-	readonly failedRequests: readonly string[];
+	readonly uncaughtErrors: ReadonlyArray<string>;
+	readonly consoleErrors: ReadonlyArray<string>;
+	readonly failedRequests: ReadonlyArray<string>;
 };
 
 // Failures mean the page itself is broken; warnings are worth reading but
 // can be expected (a feature that answers 503 while it is switched off).
 export type PageFindings = {
-	readonly failures: readonly string[];
-	readonly warnings: readonly string[];
+	readonly failures: ReadonlyArray<string>;
+	readonly warnings: ReadonlyArray<string>;
 };
 
 export async function shoot(options: ShotOptions): Promise<void> {
@@ -200,23 +205,25 @@ export async function shoot(options: ShotOptions): Promise<void> {
 	const findings = reports.map(pageFindings);
 	const failingCount = findings.filter((f) => f.failures.length > 0).length;
 	const warningCount = findings.filter((f) => f.warnings.length > 0).length;
-	if (failingCount > 0)
+	if (failingCount > 0) {
 		throw new CommandError(
 			`${failingCount} of ${reports.length} pages did not load or threw (listed above); the PNGs were still written.`
 		);
-	if (warningCount > 0)
+	}
+	if (warningCount > 0) {
 		process.stdout.write(
 			`\n${warningCount} of ${reports.length} pages logged console errors or failed requests (listed above).\n`
 		);
+	}
 }
 
 async function shootAll(
 	origin: string,
 	session: Session | null,
 	options: ShotOptions
-): Promise<PageReport[]> {
+): Promise<Array<PageReport>> {
 	const browser = await chromium.launch();
-	const reports: PageReport[] = [];
+	const reports: Array<PageReport> = [];
 	try {
 		for (const viewport of options.viewports) {
 			const context = await browser.newContext({
@@ -226,13 +233,14 @@ async function shootAll(
 				isMobile: viewport.mobile,
 				hasTouch: viewport.mobile,
 			});
-			if (session !== null)
+			if (session !== null) {
 				await context.addCookies(
 					session.cookies.map((cookie) => ({
 						...cookie,
 						url: origin,
 					}))
 				);
+			}
 			for (const target of options.targets) {
 				const file = path.join(
 					options.outDir,
@@ -259,9 +267,9 @@ async function shootPage(
 	output: { readonly file: string; readonly fullPage: boolean }
 ): Promise<PageReport> {
 	const page = await context.newPage();
-	const uncaughtErrors: string[] = [];
-	const consoleErrors: string[] = [];
-	const failedRequests: string[] = [];
+	const uncaughtErrors: Array<string> = [];
+	const consoleErrors: Array<string> = [];
+	const failedRequests: Array<string> = [];
 	recordPageProblems(page, { uncaughtErrors, consoleErrors, failedRequests });
 	let status: number | null = null;
 	let navigationError: string | null = null;
@@ -274,7 +282,9 @@ async function shootPage(
 	} catch (error: unknown) {
 		// A timeout or refused navigation is a finding about this page; the
 		// screenshot still shows what the browser got.
-		if (!(error instanceof Error)) throw error;
+		if (!(error instanceof Error)) {
+			throw error;
+		}
 		navigationError = error.message.split("\n", 1)[0] ?? error.name;
 	}
 	const settled = await settle(page);
@@ -292,45 +302,57 @@ async function shootPage(
 	};
 }
 
+function addPageMessage(list: Array<string>, message: string): void {
+	if (list.length < MESSAGES_PER_PAGE_MAX) {
+		list.push(message.slice(0, MESSAGE_CHARACTERS_MAX));
+	}
+}
+
 function recordPageProblems(
 	page: Page,
 	into: {
-		readonly uncaughtErrors: string[];
-		readonly consoleErrors: string[];
-		readonly failedRequests: string[];
+		readonly uncaughtErrors: Array<string>;
+		readonly consoleErrors: Array<string>;
+		readonly failedRequests: Array<string>;
 	}
 ): void {
-	const add = (list: string[], message: string) => {
-		if (list.length < MESSAGES_PER_PAGE_MAX)
-			list.push(message.slice(0, MESSAGE_CHARACTERS_MAX));
-	};
 	page.on("console", (message) => {
-		if (message.type() !== "error") return;
+		if (message.type() !== "error") {
+			return;
+		}
 		// Chromium logs every failed subresource; failedRequests already
 		// lists them with their method and path.
-		if (message.text().startsWith("Failed to load resource")) return;
-		add(into.consoleErrors, message.text());
+		if (message.text().startsWith("Failed to load resource")) {
+			return;
+		}
+		addPageMessage(into.consoleErrors, message.text());
 	});
-	page.on("pageerror", (error) => add(into.uncaughtErrors, error.message));
+	page.on("pageerror", (error) =>
+		addPageMessage(into.uncaughtErrors, error.message)
+	);
 	page.on("response", (response) => {
 		const request = response.request();
 		// The page's own status is reported separately.
 		if (
 			request.isNavigationRequest() &&
 			request.frame() === page.mainFrame()
-		)
+		) {
 			return;
-		if (response.status() >= 400)
-			add(
+		}
+		if (response.status() >= 400) {
+			addPageMessage(
 				into.failedRequests,
 				`HTTP ${response.status()} ${request.method()} ${requestPath(response.url())}`
 			);
+		}
 	});
 	page.on("requestfailed", (request) => {
 		const reason = request.failure()?.errorText ?? "failed";
 		// Requests the page cancelled itself (navigation, aborted fetches).
-		if (reason === "net::ERR_ABORTED") return;
-		add(
+		if (reason === "net::ERR_ABORTED") {
+			return;
+		}
+		addPageMessage(
 			into.failedRequests,
 			`${reason} ${request.method()} ${requestPath(request.url())}`
 		);
@@ -341,11 +363,14 @@ function recordPageProblems(
 // would see it rather than a loading state or fallback glyphs.
 async function settle(page: Page): Promise<boolean> {
 	try {
+		// oxlint-disable-next-line landmines/no-fixed-sleep -- Screenshot CLI visits arbitrary routes without a route-specific locator; networkidle is best-effort with a bounded timeout.
 		await page.waitForLoadState("networkidle", {
 			timeout: SETTLE_TIMEOUT_MS,
 		});
 	} catch (error: unknown) {
-		if (error instanceof errors.TimeoutError) return false;
+		if (error instanceof Error && error.name === "TimeoutError") {
+			return false;
+		}
 		throw error;
 	}
 	await page.evaluate("document.fonts.ready.then(() => true)");
@@ -358,9 +383,10 @@ function requestPath(url: string): string {
 }
 
 export function pageFindings(report: PageReport): PageFindings {
-	const failures: string[] = [];
-	if (report.navigationError !== null)
+	const failures: Array<string> = [];
+	if (report.navigationError !== null) {
 		failures.push(`navigation failed: ${report.navigationError}`);
+	}
 	if (
 		report.status !== null &&
 		(report.status < 200 || report.status > 299)
@@ -370,8 +396,9 @@ export function pageFindings(report: PageReport): PageFindings {
 			: ` (app pages are under ${PAGE_BASE_PATH}; drop the leading slash to use it)`;
 		failures.push(`page answered HTTP ${report.status}${hint}`);
 	}
-	for (const message of report.uncaughtErrors)
+	for (const message of report.uncaughtErrors) {
 		failures.push(`uncaught: ${message}`);
+	}
 	const warnings = [
 		...report.consoleErrors.map((message) => `console error: ${message}`),
 		...report.failedRequests,
@@ -380,22 +407,25 @@ export function pageFindings(report: PageReport): PageFindings {
 }
 
 function printReport(report: PageReport): void {
-	const sizeKilobytes = Math.round(statSync(report.file).size / 1_024);
+	const sizeKilobytes = Math.round(statSync(report.file).size / 1024);
 	const status = report.status === null ? "---" : String(report.status);
 	const pending = report.settled ? "" : "  (still loading when captured)";
 	process.stdout.write(
 		`${status} ${report.path}  ->  ${report.file} (${sizeKilobytes} KB)${pending}\n`
 	);
 	const findings = pageFindings(report);
-	for (const failure of findings.failures)
+	for (const failure of findings.failures) {
 		process.stdout.write(`    error: ${failure}\n`);
-	for (const warning of findings.warnings)
+	}
+	for (const warning of findings.warnings) {
 		process.stdout.write(`    warning: ${warning}\n`);
+	}
 }
 
-if (isEntryPoint(import.meta.url))
+if (isEntryPoint(import.meta.url)) {
 	await runCli({
 		usage: SHOT_USAGE,
 		parse: () => parseShotOptions(process.argv.slice(2)),
 		run: shoot,
 	});
+}

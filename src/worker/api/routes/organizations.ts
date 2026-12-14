@@ -1,6 +1,10 @@
 import { pageSchema } from "../../../contracts/pagination";
 import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
-import * as contracts from "../../../contracts/organizations";
+import {
+	createOrganizationSchema,
+	organizationResponseSchema,
+	organizationsResponseSchema,
+} from "../../../contracts/organizations";
 import { resourceIdSchema } from "../../../contracts/operation";
 import {
 	errorResponses,
@@ -8,9 +12,13 @@ import {
 	limitBody,
 	operationErrorHandler,
 	validationHook,
-	type OperationEnv,
 } from "./_shared/operation-http";
-import * as organizations from "../../../features/organizations/operations";
+import type { OperationEnv } from "./_shared/operation-http";
+import {
+	createOrganization,
+	getOrganization as loadOrganization,
+	listOrganizations,
+} from "../../../features/organizations/operations";
 
 const app = new OpenAPIHono<OperationEnv>({ defaultHook: validationHook });
 app.onError(operationErrorHandler);
@@ -29,7 +37,7 @@ const getOrganizations = createRoute({
 			description: "Success",
 			content: {
 				"application/json": {
-					schema: contracts.organizationsResponseSchema,
+					schema: organizationsResponseSchema,
 				},
 			},
 		},
@@ -46,7 +54,7 @@ const postOrganizations = createRoute({
 			required: true,
 			content: {
 				"application/json": {
-					schema: contracts.createOrganizationSchema,
+					schema: createOrganizationSchema,
 				},
 			},
 		},
@@ -56,7 +64,7 @@ const postOrganizations = createRoute({
 			description: "Success",
 			content: {
 				"application/json": {
-					schema: contracts.organizationResponseSchema,
+					schema: organizationResponseSchema,
 				},
 			},
 		},
@@ -74,7 +82,7 @@ const getOrganization = createRoute({
 			description: "Success",
 			content: {
 				"application/json": {
-					schema: contracts.organizationResponseSchema,
+					schema: organizationResponseSchema,
 				},
 			},
 		},
@@ -84,7 +92,7 @@ const getOrganization = createRoute({
 
 export const routes = app
 	.openapi(getOrganizations, async (c) => {
-		const { rows, page } = await organizations.listOrganizations(
+		const { rows, page } = await listOrganizations(
 			c.get("operation"),
 			c.req.valid("query")
 		);
@@ -93,7 +101,7 @@ export const routes = app
 	.openapi(postOrganizations, async (c) =>
 		c.json(
 			{
-				organization: await organizations.createOrganization(
+				organization: await createOrganization(
 					c.get("operation"),
 					c.req.valid("json")
 				),
@@ -104,7 +112,7 @@ export const routes = app
 	.openapi(getOrganization, async (c) =>
 		c.json(
 			{
-				organization: await organizations.getOrganization(
+				organization: await loadOrganization(
 					c.get("operation"),
 					c.req.valid("param").organizationId
 				),

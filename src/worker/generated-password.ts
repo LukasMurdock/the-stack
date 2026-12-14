@@ -9,21 +9,25 @@ const PASSWORD_ALPHABET =
 const GENERATED_PASSWORD_LENGTH_MAX = 64;
 
 export function generatePassword(lengthChars: number): string {
-	if (!Number.isInteger(lengthChars))
+	if (!Number.isInteger(lengthChars)) {
 		throw new Error(
 			"Invariant violated: password length must be an integer."
 		);
-	if (lengthChars < 16)
+	}
+	if (lengthChars < 16) {
 		throw new Error(
 			"Invariant violated: generated passwords need 16+ characters."
 		);
-	if (lengthChars > GENERATED_PASSWORD_LENGTH_MAX)
+	}
+	if (lengthChars > GENERATED_PASSWORD_LENGTH_MAX) {
 		throw new Error("Invariant violated: generated password is too long.");
+	}
 	const bytes = new Uint8Array(lengthChars);
 	crypto.getRandomValues(bytes);
 	let password = "";
 	// 256 is a multiple of the 64-symbol alphabet, so there is no modulo bias.
-	for (const byte of bytes)
+	for (const byte of bytes) {
 		password += PASSWORD_ALPHABET.charAt(byte % PASSWORD_ALPHABET.length);
+	}
 	return password;
 }

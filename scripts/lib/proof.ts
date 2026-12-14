@@ -17,9 +17,9 @@ export const PROOF_SCHEMA_VERSION = 2;
 export const PROOF_TOOL_VERSION = "2.0.0";
 export const PROOF_NOTES_REF = "refs/notes/proof";
 // Keeps a record readable in `git notes show` and cheap to fetch.
-export const PROOF_LOG_TAIL_BYTES_MAX = 4_096;
+export const PROOF_LOG_TAIL_BYTES_MAX = 4096;
 export const PROOF_REVIEWS_MAX = 32;
-export const PROOF_REVIEW_SUMMARY_LENGTH_MAX = 2_000;
+export const PROOF_REVIEW_SUMMARY_LENGTH_MAX = 2000;
 export const PROOF_REVIEW_FILE_BYTES_MAX = 16_384;
 // Four log tails plus the full review allowance, with room to spare.
 export const PROOF_NOTE_BYTES_MAX = 262_144;
@@ -87,8 +87,8 @@ export const proofReviewInputSchema = proofReviewSchema
 	.extend({ at: timestamp.optional() })
 	.strict();
 
-function inOrder(names: readonly ProofStepName[]) {
-	return (steps: readonly ProofStep[]) =>
+function inOrder(names: ReadonlyArray<ProofStepName>) {
+	return (steps: ReadonlyArray<ProofStep>) =>
 		steps.every((step, index) => step.name === names[index]);
 }
 
@@ -165,19 +165,23 @@ export type CurrentProofRecord = Extract<
 >;
 
 // Passed only when every step that was meant to run passed.
-export function deriveResult(steps: readonly ProofStep[]): "passed" | "failed" {
+export function deriveResult(
+	steps: ReadonlyArray<ProofStep>
+): "passed" | "failed" {
 	for (const step of steps) {
-		if (step.status !== "passed" && step.status !== "skipped")
+		if (step.status !== "passed" && step.status !== "skipped") {
 			return "failed";
+		}
 	}
 	return "passed";
 }
 
 export function parseProofRecord(text: string): ProofRecord {
-	if (Buffer.byteLength(text) > PROOF_NOTE_BYTES_MAX)
+	if (Buffer.byteLength(text) > PROOF_NOTE_BYTES_MAX) {
 		throw new CommandError(
 			`The proof note exceeds ${PROOF_NOTE_BYTES_MAX} bytes.`
 		);
+	}
 	let json: unknown;
 	try {
 		json = JSON.parse(text);
@@ -185,18 +189,20 @@ export function parseProofRecord(text: string): ProofRecord {
 		throw new CommandError(`The proof note is not JSON: ${String(error)}`);
 	}
 	const parsed = proofRecordSchema.safeParse(json);
-	if (!parsed.success)
+	if (!parsed.success) {
 		throw new CommandError(
 			`The proof note is not a valid record:\n${z.prettifyError(parsed.error)}`
 		);
+	}
 	return parsed.data;
 }
 
 export function parseProofReview(text: string, nowIso: string): ProofReview {
-	if (Buffer.byteLength(text) > PROOF_REVIEW_FILE_BYTES_MAX)
+	if (Buffer.byteLength(text) > PROOF_REVIEW_FILE_BYTES_MAX) {
 		throw new CommandError(
 			`The review file exceeds ${PROOF_REVIEW_FILE_BYTES_MAX} bytes.`
 		);
+	}
 	let json: unknown;
 	try {
 		json = JSON.parse(text);
@@ -204,10 +210,11 @@ export function parseProofReview(text: string, nowIso: string): ProofReview {
 		throw new CommandError(`The review file is not JSON: ${String(error)}`);
 	}
 	const parsed = proofReviewInputSchema.safeParse(json);
-	if (!parsed.success)
+	if (!parsed.success) {
 		throw new CommandError(
 			`The review is not valid:\n${z.prettifyError(parsed.error)}`
 		);
+	}
 	return proofReviewSchema.parse({
 		...parsed.data,
 		at: parsed.data.at ?? nowIso,
@@ -218,10 +225,11 @@ export function addReview(
 	record: ProofRecord,
 	review: ProofReview
 ): ProofRecord {
-	if (record.reviews.length >= PROOF_REVIEWS_MAX)
+	if (record.reviews.length >= PROOF_REVIEWS_MAX) {
 		throw new CommandError(
 			`The proof already has the maximum of ${PROOF_REVIEWS_MAX} reviews.`
 		);
+	}
 	return { ...record, reviews: [...record.reviews, review] };
 }
 
@@ -242,16 +250,18 @@ export function evaluateProof(
 	record: ProofRecord,
 	target: ProofTarget,
 	options: ProofCheckOptions
-): readonly string[] {
-	const reasons: string[] = [];
-	if (record.commit !== target.commit)
+): ReadonlyArray<string> {
+	const reasons: Array<string> = [];
+	if (record.commit !== target.commit) {
 		reasons.push(
 			`The proof is for commit ${record.commit}, not ${target.commit}.`
 		);
-	if (record.tree !== target.tree)
+	}
+	if (record.tree !== target.tree) {
 		reasons.push(
 			`The proof is for tree ${record.tree}, but the commit has tree ${target.tree}.`
 		);
+	}
 	if (record.result !== "passed") {
 		const failed = record.steps.filter(
 			(step) => step.status === "failed" || step.status === "timed_out"
@@ -260,27 +270,30 @@ export function evaluateProof(
 			`The proof failed (${failed.map((step) => `${step.name} ${step.status}`).join(", ")}).`
 		);
 	}
-	if (record.schemaVersion === 1)
+	if (record.schemaVersion === 1) {
 		reasons.push(
 			"The proof predates the deploy step (proof schema 1), so it never built the deploy artifact; rerun pnpm proof."
 		);
+	}
 	const e2e = record.steps.find((step) => step.name === "e2e");
-	if (e2e?.status === "skipped" && !options.allowSkippedE2e)
+	if (e2e?.status === "skipped" && !options.allowSkippedE2e) {
 		reasons.push(
 			"The proof skipped e2e; rerun without --skip-e2e or pass --allow-skipped-e2e."
 		);
+	}
 	const approvals = record.reviews.filter(
 		(review) => review.verdict === "approve"
 	).length;
-	if (approvals < options.requireReviewsCount)
+	if (approvals < options.requireReviewsCount) {
 		reasons.push(
 			`The proof has ${approvals} approving review(s); ${options.requireReviewsCount} required.`
 		);
+	}
 	return reasons;
 }
 
 function formatSeconds(durationMs: number): string {
-	return `${(durationMs / 1_000).toFixed(1)} s`;
+	return `${(durationMs / 1000).toFixed(1)} s`;
 }
 
 export function proofSummary(record: ProofRecord): string {
@@ -307,26 +320,32 @@ export function proofSummary(record: ProofRecord): string {
 // tree unclean. A path in exemptPaths (exact, repository-relative) is ignored.
 export function workingTreeChanges(
 	status: string,
-	exemptPaths: readonly string[] = []
-): readonly string[] {
-	const changes: string[] = [];
+	exemptPaths: ReadonlyArray<string> = []
+): ReadonlyArray<string> {
+	const changes: Array<string> = [];
 	for (const line of status.split("\n")) {
-		if (line.trim() === "") continue;
-		if (exemptPaths.some((exempt) => line.endsWith(` ${exempt}`))) continue;
+		if (line.trim() === "") {
+			continue;
+		}
+		if (exemptPaths.some((exempt) => line.endsWith(` ${exempt}`))) {
+			continue;
+		}
 		changes.push(line);
 	}
 	return changes;
 }
 
-export function formatChanges(changes: readonly string[]): string {
+export function formatChanges(changes: ReadonlyArray<string>): string {
 	const shown = changes.slice(0, CHANGES_SHOWN_MAX).join("\n");
-	if (changes.length <= CHANGES_SHOWN_MAX) return shown;
+	if (changes.length <= CHANGES_SHOWN_MAX) {
+		return shown;
+	}
 	return `${shown}\n... and ${changes.length - CHANGES_SHOWN_MAX} more`;
 }
 
 // --- git boundary ---------------------------------------------------------
 
-function git(cwd: string, args: readonly string[], input?: string): string {
+function git(cwd: string, args: ReadonlyArray<string>, input?: string): string {
 	return execFileSync("git", args, {
 		cwd,
 		encoding: "utf8",
@@ -376,7 +395,9 @@ function readNote(commit: string, cwd: string): string | null {
 			error instanceof Error && "stderr" in error
 				? String(error.stderr)
 				: "";
-		if (/no note found/i.test(stderr)) return null;
+		if (/no note found/i.test(stderr)) {
+			return null;
+		}
 		throw error;
 	}
 }
@@ -384,7 +405,9 @@ function readNote(commit: string, cwd: string): string | null {
 export function readProof(rev: string, cwd = process.cwd()): ProofRead {
 	const target = resolveTarget(rev, cwd);
 	const text = readNote(target.commit, cwd);
-	if (text === null) return { kind: "missing", target };
+	if (text === null) {
+		return { kind: "missing", target };
+	}
 	try {
 		return { kind: "found", target, record: parseProofRecord(text) };
 	} catch (error: unknown) {
@@ -400,7 +423,7 @@ export function readProof(rev: string, cwd = process.cwd()): ProofRead {
 export type ProofCheck = {
 	readonly ok: boolean;
 	readonly target: ProofTarget;
-	readonly reasons: readonly string[];
+	readonly reasons: ReadonlyArray<string>;
 	readonly record: ProofRecord | null;
 };
 
@@ -442,10 +465,11 @@ export function checkProof(
 // Replaces any earlier note on the commit: the newest proof wins.
 export function writeProof(record: ProofRecord, cwd = process.cwd()): void {
 	const text = `${JSON.stringify(proofRecordSchema.parse(record), null, "\t")}\n`;
-	if (Buffer.byteLength(text) > PROOF_NOTE_BYTES_MAX)
+	if (Buffer.byteLength(text) > PROOF_NOTE_BYTES_MAX) {
 		throw new CommandError(
 			`The proof record exceeds ${PROOF_NOTE_BYTES_MAX} bytes.`
 		);
+	}
 	try {
 		git(
 			cwd,

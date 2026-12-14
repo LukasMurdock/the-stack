@@ -5,7 +5,7 @@ const consoleLevelSchema = z.enum(["log", "info", "warn", "error"]);
 const rrwebValuesSchema = z.object({ maskAllInputs: z.boolean() });
 const stringifyValuesSchema = z.object({
 	stringLengthLimit: z.number().int().min(0).max(100_000).optional(),
-	numOfKeysLimit: z.number().int().min(1).max(1_000),
+	numOfKeysLimit: z.number().int().min(1).max(1000),
 	depthOfLimit: z.number().int().min(1).max(20),
 });
 const consoleValuesSchema = z.object({

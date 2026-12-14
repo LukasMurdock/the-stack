@@ -6,6 +6,7 @@ import { passwordSchema } from "../../src/contracts/auth";
 import { createAuth } from "../../src/worker/auth";
 import { productFixture } from "../helpers/product";
 import { testBindings } from "../helpers/worker";
+import type { JsonValue } from "../helpers/json";
 
 const origin = "http://localhost:4321";
 const startingPassword = "Starting-password-123!";
@@ -44,12 +45,14 @@ async function changePasswordFixture(t: test.TestContext) {
 			PRODUCT_NAME: "Test",
 		})
 	);
-	function post(path: string, body: unknown, token?: string) {
-		const headers: Record<string, string> = {
+	function post(path: string, body: JsonValue, token?: string) {
+		const headers = new Headers({
 			"Content-Type": "application/json",
 			Origin: origin,
-		};
-		if (token) headers.Authorization = `Bearer ${token}`;
+		});
+		if (token) {
+			headers.set("Authorization", `Bearer ${token}`);
+		}
 		return auth.handler(
 			new Request(`${origin}/api/auth${path}`, {
 				method: "POST",

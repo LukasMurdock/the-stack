@@ -14,14 +14,21 @@ export function presetToRange(
 		? {}
 		: resolveTurretTimeRange({}, now, turretRangeDurations[preset]);
 }
+function padTwoDigits(n: number): string {
+	return String(n).padStart(2, "0");
+}
+
 export function toLocalDatetimeValue(ms?: number): string {
-	if (ms === undefined) return "";
+	if (ms === undefined) {
+		return "";
+	}
 	const d = new Date(ms);
-	const pad = (n: number) => String(n).padStart(2, "0");
-	return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+	return `${d.getFullYear()}-${padTwoDigits(d.getMonth() + 1)}-${padTwoDigits(d.getDate())}T${padTwoDigits(d.getHours())}:${padTwoDigits(d.getMinutes())}`;
 }
 export function fromLocalDatetimeValue(value: string): number | undefined {
-	if (!value) return undefined;
+	if (!value) {
+		return undefined;
+	}
 	const ms = new Date(value).getTime();
 	return Number.isFinite(ms) ? ms : undefined;
 }

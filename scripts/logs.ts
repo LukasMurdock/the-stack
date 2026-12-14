@@ -7,7 +7,9 @@ import { spawn } from "node:child_process";
 import { appName } from "../config/cloudflare.mjs";
 import { EXIT_CODE_FAILURE, errorCode, isEntryPoint } from "./lib/cli.ts";
 
-export function wranglerTailArgs(argv: readonly string[]): readonly string[] {
+export function wranglerTailArgs(
+	argv: ReadonlyArray<string>
+): ReadonlyArray<string> {
 	return ["tail", appName, ...argv];
 }
 
@@ -25,9 +27,14 @@ function main(): void {
 		process.exitCode = EXIT_CODE_FAILURE;
 	});
 	child.on("exit", (code, signal) => {
-		if (code !== null) process.exitCode = code;
-		else if (signal !== null) process.exitCode = EXIT_CODE_FAILURE;
+		if (code !== null) {
+			process.exitCode = code;
+		} else if (signal !== null) {
+			process.exitCode = EXIT_CODE_FAILURE;
+		}
 	});
 }
 
-if (isEntryPoint(import.meta.url)) main();
+if (isEntryPoint(import.meta.url)) {
+	main();
+}

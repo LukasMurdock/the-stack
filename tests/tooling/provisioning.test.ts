@@ -16,6 +16,30 @@ import {
 import type { WranglerResult } from "../../scripts/lib/flagship.ts";
 import { undeclaredTrafficSettings } from "../../scripts/lib/worker-traffic.ts";
 
+function secretsTableRow(name: string, id: string): string {
+	return `│ Name │ ID │\n│ ${name} │ ${id} │`;
+}
+
+type FlagshipApp = { readonly id: string; readonly name: string };
+
+function flagshipOk(apps: ReadonlyArray<FlagshipApp>): WranglerResult {
+	return {
+		status: 0,
+		stdout: JSON.stringify(apps),
+		stderr: "",
+	};
+}
+
+function captureThrownError(fn: () => void): Error {
+	try {
+		fn();
+	} catch (error) {
+		assert.ok(error instanceof Error);
+		return error;
+	}
+	assert.fail("Expected function to throw an Error");
+}
+
 // Exercise the installed Void provisioning engine; fake only its remote
 // transport so creation, lock persistence, and retries need no cloud account.
 test("Void provisions separate Core/Turret resources and reuses their lock on retry", async (t) => {
@@ -24,8 +48,9 @@ test("Void provisions separate Core/Turret resources and reuses their lock on re
 		declared.map((plan: { d1: { binding: string } }) => plan.d1.binding),
 		["CORE_DB", "TURRET_DB"]
 	);
-	for (const database of deploymentCloudflare.d1_databases)
+	for (const database of deploymentCloudflare.d1_databases) {
 		assert.equal("database_id" in database, false);
+	}
 	assert.notEqual(declared[0]?.r2?.bucketName, "default");
 	const root = mkdtempSync(path.join(tmpdir(), "stack-provision-"));
 	t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -57,17 +82,17 @@ test("Void provisions separate Core/Turret resources and reuses their lock on re
 		path.join(root, "void.config.ts"),
 		`export default ${JSON.stringify({ cloudflare: config })};`
 	);
-	const operations: string[] = [];
+	const operations: Array<string> = [];
 	// Flagship goes through Wrangler's CLI, not Void's transport.
-	const flagshipCommands: string[] = [];
+	const flagshipCommands: Array<string> = [];
 	// So does Secrets Store: one store holding the bound secret, no Worker yet.
-	const secretsStoreCommands: string[] = [];
+	const secretsStoreCommands: Array<string> = [];
 	const storeId = "5".repeat(32);
 	let failTurret = true;
 	let databaseCount = 0;
 	let namespaceCount = 0;
 	const options = {
-		runFlagship(args: readonly string[]): WranglerResult {
+		runFlagship(args: ReadonlyArray<string>): WranglerResult {
 			flagshipCommands.push(args.slice(0, 3).join(" "));
 			assert.ok(args.includes("--config"));
 			const stdout =
@@ -78,21 +103,28 @@ test("Void provisions separate Core/Turret resources and reuses their lock on re
 					: JSON.stringify({ id: "flagship-app-1", name: args[3] });
 			return { status: 0, stdout, stderr: "" };
 		},
-		runSecretsStore(args: readonly string[]): WranglerResult {
+		runSecretsStore(args: ReadonlyArray<string>): WranglerResult {
 			secretsStoreCommands.push(args.slice(0, 3).join(" "));
-			const row = (name: string, id: string) =>
-				`│ Name │ ID │\n│ ${name} │ ${id} │`;
-			if (args[0] === "secret")
+			if (args[0] === "secret") {
 				return {
 					status: 1,
 					stdout: "",
 					stderr: "Worker not found [code: 10007]",
 				};
-			if (args[1] === "store")
-				return { status: 0, stdout: row("s", storeId), stderr: "" };
+			}
+			if (args[1] === "store") {
+				return {
+					status: 0,
+					stdout: secretsTableRow("s", storeId),
+					stderr: "",
+				};
+			}
 			return {
 				status: 0,
-				stdout: row("FIXTURE_STACK_BETTER_AUTH_SECRET", "6".repeat(32)),
+				stdout: secretsTableRow(
+					"FIXTURE_STACK_BETTER_AUTH_SECRET",
+					"6".repeat(32)
+				),
 				stderr: "",
 			};
 		},
@@ -106,18 +138,21 @@ test("Void provisions separate Core/Turret resources and reuses their lock on re
 		}) {
 			operations.push(operation.type);
 			const success = { status: 0, stdout: "", stderr: "" };
-			if (operation.type.endsWith(".list"))
+			if (operation.type.endsWith(".list")) {
 				return { ...success, data: [] };
-			if (operation.type === "r2.bucket.info")
-				return { ...success, status: 1, errorCode: 10006 };
+			}
+			if (operation.type === "r2.bucket.info") {
+				return { ...success, status: 1, errorCode: 10_006 };
+			}
 			const resolved = readCloudflareConfig(operation.configPath);
 			if (operation.type === "d1.create") {
-				if (operation.binding === "TURRET_DB" && failTurret)
+				if (operation.binding === "TURRET_DB" && failTurret) {
 					return {
 						...success,
 						status: 1,
 						stderr: "simulated second-database failure",
 					};
+				}
 				const entry = resolved.d1_databases?.find(
 					(db) => db.binding === operation.binding
 				);
@@ -133,10 +168,11 @@ test("Void provisions separate Core/Turret resources and reuses their lock on re
 				const bucket = resolved.r2_buckets?.[0];
 				assert.ok(bucket);
 				bucket.bucket_name = operation.name;
-			} else
+			} else {
 				throw new Error(
 					`Unexpected remote operation: ${operation.type}`
 				);
+			}
 			writeFileSync(operation.configPath, JSON.stringify(resolved));
 			return success;
 		},
@@ -257,7 +293,7 @@ test("routes, workers_dev and preview_urls are declared, and deploy refuses a co
 		path.join(root, "void.config.ts"),
 		`export default ${JSON.stringify({ cloudflare: withoutRoutes })};`
 	);
-	const operations: string[] = [];
+	const operations: Array<string> = [];
 	await assert.rejects(
 		provisionResources(root, {
 			async runWrangler(operation: { type: string }) {
@@ -285,18 +321,13 @@ test("Flagship provisioning reuses an app by name and fails with the command to 
 			configPath,
 			`// void:managed-queues:v1:abc\n${JSON.stringify({ name: "fixture-stack", flagship: [{ binding: "FLAGS" }] })}\n`
 		);
-	const persisted: string[] = [];
+	const persisted: Array<string> = [];
 	const persist = (directory: string) => persisted.push(directory);
-	const ok = (stdout: unknown): WranglerResult => ({
-		status: 0,
-		stdout: JSON.stringify(stdout),
-		stderr: "",
-	});
 
 	write();
 	const reused = provisionFlagship(root, configPath, persist, (args) => {
 		assert.equal(args[2], "list", "an existing app is never recreated");
-		return ok([{ id: "existing-app", name: "fixture-stack" }]);
+		return flagshipOk([{ id: "existing-app", name: "fixture-stack" }]);
 	});
 	assert.deepEqual(reused, { appId: "existing-app", action: "reused" });
 	assert.deepEqual(persisted, [root]);
@@ -314,29 +345,24 @@ test("Flagship provisioning reuses an app by name and fails with the command to 
 	);
 
 	write();
-	assert.throws(
-		() =>
-			provisionFlagship(root, configPath, persist, () => ({
-				status: 1,
-				stdout: "",
-				stderr: "Authentication error [code: 10000]",
-			})),
-		(error: unknown) => {
-			assert.ok(error instanceof Error);
-			assert.match(error.message, /Authentication error/);
-			assert.match(
-				error.message,
-				/pnpm exec wrangler flagship apps create fixture-stack/
-			);
-			assert.match(error.message, /app_id on the\nFLAGS binding/);
-			return true;
-		}
+	const authError = captureThrownError(() =>
+		provisionFlagship(root, configPath, persist, () => ({
+			status: 1,
+			stdout: "",
+			stderr: "Authentication error [code: 10000]",
+		}))
 	);
+	assert.match(authError.message, /Authentication error/);
+	assert.match(
+		authError.message,
+		/pnpm exec wrangler flagship apps create fixture-stack/
+	);
+	assert.match(authError.message, /app_id on the\nFLAGS binding/);
 	write();
 	assert.throws(
 		() =>
 			provisionFlagship(root, configPath, persist, () =>
-				ok([
+				flagshipOk([
 					{ id: "a", name: "fixture-stack" },
 					{ id: "b", name: "fixture-stack" },
 				])

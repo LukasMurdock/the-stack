@@ -92,9 +92,10 @@ function LastHourReplayCard(props: { query: SummaryQuery }) {
 				))}
 				{status.kind === "error" ? (
 					<p className="pt-2 text-xs text-muted-foreground">
-						Couldn't load replay totals.
+						Couldn&apos;t load replay totals.
 					</p>
-				) : status.kind === "unavailable" ? (
+				) : null}
+				{status.kind === "unavailable" ? (
 					<p className="pt-2 text-xs text-muted-foreground">
 						Replay totals are unavailable right now.
 					</p>

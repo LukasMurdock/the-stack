@@ -8,13 +8,11 @@ import {
 
 // An ASSETS binding that answers every request with one response.
 function assets(response: Response) {
-	const requests: Request[] = [];
+	const requests: Array<Request> = [];
 	return {
 		requests,
 		fetch: (input: RequestInfo | URL) => {
-			requests.push(
-				input instanceof Request ? input : new Request(input)
-			);
+			requests.push(new Request(input));
 			return Promise.resolve(response.clone());
 		},
 		connect: () => {
@@ -28,8 +26,9 @@ const request = new Request("https://app.example/_astro/client.Ab12.js");
 test("only Astro's fingerprinted output is a hashed asset", () => {
 	assert.equal(isHashedAssetPath("/_astro/client.Ab12.js"), true);
 	assert.equal(isHashedAssetPath("/_astro/fonts/inter.woff2"), true);
-	for (const path of ["/", "/_astro", "/app/_astro/x.js", "/api/health"])
+	for (const path of ["/", "/_astro", "/app/_astro/x.js", "/api/health"]) {
 		assert.equal(isHashedAssetPath(path), false, path);
+	}
 });
 
 test("a found asset is immutable and keeps its body and content type", async () => {

@@ -19,9 +19,9 @@ import { CommandError } from "./cli.ts";
 
 // Each Wrangler call starts a local runtime; a loaded machine needs about 10 s.
 const WRANGLER_TIMEOUT_MS = 120_000;
-const OUTPUT_TAIL_CHARS = 2_000;
+const OUTPUT_TAIL_CHARS = 2000;
 // Flagship's per-app limit; a store listing larger than this is not ours.
-const STORE_FLAGS_MAX = 5_000;
+const STORE_FLAGS_MAX = 5000;
 // Wrangler refuses local flag commands while a dev session runs a Worker of
 // the config's name. The server only reads the store and SQLite serializes
 // the CLI's writes, so a change applies to the running server on its next
@@ -58,14 +58,16 @@ export type WranglerResult = {
 	readonly stdout: string;
 	readonly stderr: string;
 };
-export type WranglerRunner = (args: readonly string[]) => WranglerResult;
+export type WranglerRunner = (args: ReadonlyArray<string>) => WranglerResult;
 
 export const runWrangler: WranglerRunner = (args) => {
 	const result = spawnSync("pnpm", ["exec", "wrangler", ...args], {
 		encoding: "utf8",
 		timeout: WRANGLER_TIMEOUT_MS,
 	});
-	if (result.error !== undefined) throw result.error;
+	if (result.error !== undefined) {
+		throw result.error;
+	}
 	return {
 		status: result.status,
 		stdout: result.stdout,
@@ -97,13 +99,18 @@ const evaluationSchema = z.object({
 });
 export type StoreEvaluation = z.infer<typeof evaluationSchema>;
 
+type StoreCommandOutput = {
+	readonly stdout: string;
+	readonly label: string;
+};
+
 // One `wrangler flagship flags <command> <app> ...` against a local store.
-function storeCommand(
+function storeCommandOutput(
 	store: FlagStore,
-	command: readonly string[],
-	args: readonly string[],
+	command: ReadonlyArray<string>,
+	args: ReadonlyArray<string>,
 	run: WranglerRunner
-): unknown {
+): StoreCommandOutput {
 	ensureCliConfig();
 	const full = [
 		"flagship",
@@ -119,11 +126,33 @@ function storeCommand(
 		"--json",
 	];
 	const result = run(full);
-	if (result.status !== 0)
+	if (result.status !== 0) {
 		throw new CommandError(
 			`wrangler ${full.slice(0, 4).join(" ")} failed (${result.status ?? "killed"}):\n${tail(result.stderr || result.stdout)}`
 		);
-	return parseJson(result.stdout, full.slice(0, 3).join(" "));
+	}
+	return { stdout: result.stdout, label: full.slice(0, 3).join(" ") };
+}
+
+function storeCommand(
+	store: FlagStore,
+	command: ReadonlyArray<string>,
+	args: ReadonlyArray<string>,
+	run: WranglerRunner
+): void {
+	const { stdout, label } = storeCommandOutput(store, command, args, run);
+	assertJson(stdout, label);
+}
+
+function storeCommandJson<T>(
+	store: FlagStore,
+	command: ReadonlyArray<string>,
+	args: ReadonlyArray<string>,
+	run: WranglerRunner,
+	schema: z.ZodType<T>
+): T {
+	const { stdout, label } = storeCommandOutput(store, command, args, run);
+	return parseJson(stdout, label, schema);
 }
 
 function ensureCliConfig(): void {
@@ -140,9 +169,8 @@ function ensureCliConfig(): void {
 export function listStoredFlags(
 	store: FlagStore,
 	run: WranglerRunner = runWrangler
-): StoredFlag[] {
-	return storeListingSchema.parse(storeCommand(store, ["list"], [], run))
-		.items;
+): Array<StoredFlag> {
+	return storeCommandJson(store, ["list"], [], run, storeListingSchema).items;
 }
 
 export function evaluateStoredFlag(
@@ -155,14 +183,21 @@ export function evaluateStoredFlag(
 		"--context",
 		`${name}=${value}`,
 	]);
-	return evaluationSchema.parse(
-		storeCommand(store, ["evaluate"], [key, ...contextArgs], run)
+	return storeCommandJson(
+		store,
+		["evaluate"],
+		[key, ...contextArgs],
+		run,
+		evaluationSchema
 	);
 }
 
 // Boolean flags get Flagship's usual on/off variations so `serve=on` rules
 // work; other types start with one "default" variation holding the default.
-export function createArgs(key: string, definition: FlagDefinition): string[] {
+export function createArgs(
+	key: string,
+	definition: FlagDefinition
+): Array<string> {
 	return [
 		key,
 		...variationArgs(definition),
@@ -171,36 +206,54 @@ export function createArgs(key: string, definition: FlagDefinition): string[] {
 	];
 }
 
-function variationArgs(definition: FlagDefinition): string[] {
+function variationArgs(definition: FlagDefinition): Array<string> {
 	switch (definition.type) {
 		case "boolean":
 			return [
-				...["-V", "on=true", "-V", "off=false", "--type", "boolean"],
-				...["--default", definition.default ? "on" : "off"],
+				"-V",
+				"on=true",
+				"-V",
+				"off=false",
+				"--type",
+				"boolean",
+				"--default",
+				definition.default ? "on" : "off",
 			];
 		case "string":
 			return [
-				...["-V", `default=${definition.default}`, "--type", "string"],
-				...["--default", "default"],
+				"-V",
+				`default=${definition.default}`,
+				"--type",
+				"string",
+				"--default",
+				"default",
 			];
 		case "number":
 			return [
-				...["-V", `default=${String(definition.default)}`],
-				...["--type", "number", "--default", "default"],
+				"-V",
+				`default=${String(definition.default)}`,
+				"--type",
+				"number",
+				"--default",
+				"default",
 			];
 		case "object":
 			return [
-				...["-V", `default=${JSON.stringify(definition.default)}`],
-				...["--type", "json", "--default", "default"],
+				"-V",
+				`default=${JSON.stringify(definition.default)}`,
+				"--type",
+				"json",
+				"--default",
+				"default",
 			];
 	}
 }
 
 export type SyncResult = {
-	readonly created: readonly string[];
-	readonly reset: readonly string[];
-	readonly kept: readonly string[];
-	readonly undeclared: readonly string[];
+	readonly created: ReadonlyArray<string>;
+	readonly reset: ReadonlyArray<string>;
+	readonly kept: ReadonlyArray<string>;
+	readonly undeclared: ReadonlyArray<string>;
 };
 
 // Writes every declared flag with its default. Flags already in the store
@@ -213,9 +266,9 @@ export function syncFlags(
 	run: WranglerRunner = runWrangler
 ): SyncResult {
 	const existing = new Set(listStoredFlags(store, run).map((f) => f.key));
-	const created: string[] = [];
-	const reset: string[] = [];
-	const kept: string[] = [];
+	const created: Array<string> = [];
+	const reset: Array<string> = [];
+	const kept: Array<string> = [];
 	for (const [key, definition] of Object.entries(registry)) {
 		if (!existing.has(key)) {
 			storeCommand(store, ["create"], createArgs(key, definition), run);
@@ -294,18 +347,24 @@ export function ensureFlagshipApp(
 ): FlagshipApp {
 	const configArgs = ["--config", args.configPath, "--json"];
 	const listed = run(["flagship", "apps", "list", ...configArgs]);
-	if (listed.status !== 0)
+	if (listed.status !== 0) {
 		throw new Error(flagshipAppHelp(args, `listing apps failed`, listed));
-	const apps = z
-		.array(appSchema)
-		.parse(parseJson(listed.stdout, "flagship apps list"));
+	}
+	const apps = parseJson(
+		listed.stdout,
+		"flagship apps list",
+		z.array(appSchema)
+	);
 	const named = apps.filter((app) => app.name === args.appName);
 	const [only] = named;
-	if (named.length > 1)
+	if (named.length > 1) {
 		throw new Error(
 			`Several Flagship apps are named ${args.appName} (${named.map((app) => app.id).join(", ")}). Set app_id on the FLAGS binding in config/cloudflare.mjs to the one this Worker uses, then rerun pnpm run deploy.`
 		);
-	if (only !== undefined) return { appId: only.id, action: "reused" };
+	}
+	if (only !== undefined) {
+		return { appId: only.id, action: "reused" };
+	}
 	const created = run([
 		"flagship",
 		"apps",
@@ -313,13 +372,12 @@ export function ensureFlagshipApp(
 		args.appName,
 		...configArgs,
 	]);
-	if (created.status !== 0)
+	if (created.status !== 0) {
 		throw new Error(
 			flagshipAppHelp(args, `creating the app failed`, created)
 		);
-	const app = appSchema.parse(
-		parseJson(created.stdout, "flagship apps create")
-	);
+	}
+	const app = parseJson(created.stdout, "flagship apps create", appSchema);
 	return { appId: app.id, action: "created" };
 }
 
@@ -339,15 +397,32 @@ function flagshipAppHelp(
 	].join("\n");
 }
 
-function parseJson(text: string, command: string): unknown {
+function assertJson(text: string, command: string): void {
 	try {
-		return JSON.parse(text);
+		JSON.parse(text);
 	} catch (error: unknown) {
-		if (!(error instanceof SyntaxError)) throw error;
+		if (!(error instanceof SyntaxError)) {
+			throw error;
+		}
 		throw new CommandError(
 			`wrangler ${command} printed something other than JSON:\n${tail(text)}`
 		);
 	}
+}
+
+function parseJson<T>(text: string, command: string, schema: z.ZodType<T>): T {
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(text);
+	} catch (error: unknown) {
+		if (!(error instanceof SyntaxError)) {
+			throw error;
+		}
+		throw new CommandError(
+			`wrangler ${command} printed something other than JSON:\n${tail(text)}`
+		);
+	}
+	return schema.parse(parsed);
 }
 
 function tail(text: string): string {

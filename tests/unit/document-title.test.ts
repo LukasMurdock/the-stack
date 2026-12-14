@@ -13,6 +13,7 @@ test("the tab title names the page, then the app", () => {
 });
 
 test("a page without its own heading is titled by the app alone", () => {
-	for (const heading of [undefined, null, "", "  ", appName])
+	for (const heading of [undefined, null, "", "  ", appName]) {
 		assert.equal(documentTitle(heading), appName);
+	}
 });

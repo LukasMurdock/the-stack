@@ -5,12 +5,13 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { appBasepath } from "../../src/react-app/mount.ts";
 import {
-	type FixturePersona,
 	FIXTURE_PASSWORD,
 	FIXTURE_PERSONAS,
 	fixtureEmail,
 	isFixturePersona,
 } from "../testing/personas.ts";
+import type { FixturePersona } from "../testing/personas.ts";
+import { z } from "zod";
 import { CommandError, errorCode, UsageError } from "./cli.ts";
 import { readDevServer } from "./local-server.ts";
 import { startE2EServer } from "../testing/e2e-server.ts";
@@ -18,12 +19,12 @@ import { startE2EServer } from "../testing/e2e-server.ts";
 export const API_BASE_PATH = "/api";
 export const PAGE_BASE_PATH = appBasepath;
 // Longer than any route this app has; a longer argument is a pasted mistake.
-const APP_PATH_CHARACTERS_MAX = 2_048;
+const APP_PATH_CHARACTERS_MAX = 2048;
 const SIGN_IN_TIMEOUT_MS = 30_000;
 // Enough of a failed sign-in body to show Better Auth's error code.
 const SIGN_IN_ERROR_EXCERPT_CHARACTERS_MAX = 300;
 // Credentials are a few hundred bytes; anything larger is not that file.
-const ADMIN_PASSWORD_FILE_BYTES_MAX = 4_096;
+const ADMIN_PASSWORD_FILE_BYTES_MAX = 4096;
 
 export const ADMIN_PASSWORD_FILE = path.join(".wrangler", ".admin-password");
 
@@ -49,20 +50,27 @@ export type Credentials = {
 // The signed-in session as cookie name/value pairs, ready for a Cookie header
 // or a browser context.
 export type Session = {
-	readonly cookies: readonly {
+	readonly cookies: ReadonlyArray<{
 		readonly name: string;
 		readonly value: string;
-	}[];
+	}>;
 };
 
 // `--as` -> an identity. Which password it maps to depends on the server.
 export function parseIdentity(value: string | undefined): Identity {
-	if (value === undefined) return { kind: "persona", persona: "admin" };
+	if (value === undefined) {
+		return { kind: "persona", persona: "admin" };
+	}
 	const trimmed = value.trim().toLowerCase();
-	if (trimmed === "anonymous") return { kind: "anonymous" };
-	if (isFixturePersona(trimmed)) return { kind: "persona", persona: trimmed };
-	if (/^[^\s@]+@[^\s@]+$/.test(trimmed))
+	if (trimmed === "anonymous") {
+		return { kind: "anonymous" };
+	}
+	if (isFixturePersona(trimmed)) {
+		return { kind: "persona", persona: trimmed };
+	}
+	if (/^[^\s@]+@[^\s@]+$/.test(trimmed)) {
 		return { kind: "email", email: trimmed };
+	}
 	throw new UsageError(
 		`--as must be ${FIXTURE_PERSONAS.join(", ")}, an email, or anonymous; got "${value}".`
 	);
@@ -72,24 +80,30 @@ export function parseIdentity(value: string | undefined): Identity {
 // relative to `base` (/app for pages, /api for requests), so an agent never
 // has to guess the SPA's mount point; with one it is taken as written.
 export function resolveAppPath(input: string, base: string): string {
-	if (input.length === 0) throw new UsageError("A path cannot be empty.");
-	if (input.length > APP_PATH_CHARACTERS_MAX)
+	if (input.length === 0) {
+		throw new UsageError("A path cannot be empty.");
+	}
+	if (input.length > APP_PATH_CHARACTERS_MAX) {
 		throw new UsageError(
 			`A path must be at most ${APP_PATH_CHARACTERS_MAX} characters.`
 		);
-	if (/\s/.test(input) || hasControlCharacter(input))
+	}
+	if (/\s/.test(input) || hasControlCharacter(input)) {
 		throw new UsageError(
 			`A path cannot contain whitespace or control characters: ${JSON.stringify(input)}.`
 		);
-	if (input.startsWith("//") || /^[a-z][a-z0-9+.-]*:/i.test(input))
+	}
+	if (input.startsWith("//") || /^[a-z][a-z0-9+.-]*:/i.test(input)) {
 		throw new UsageError(
 			`Give a path on the local server, not a URL: "${input}".`
 		);
+	}
 	const joined = input.startsWith("/") ? input : `${base}/${input}`;
 	const placeholderOrigin = "http://local.invalid";
 	const url = new URL(joined, placeholderOrigin);
-	if (url.origin !== placeholderOrigin)
+	if (url.origin !== placeholderOrigin) {
 		throw new UsageError(`Path leaves the local server: "${input}".`);
+	}
 	return `${url.pathname}${url.search}${url.hash}`;
 }
 
@@ -97,10 +111,11 @@ export function resolveAppPath(input: string, base: string): string {
 // to start one.
 export async function devServerOrigin(root: string): Promise<string> {
 	const server = readDevServer(root);
-	if (server === null || !server.alive)
+	if (server === null || !server.alive) {
 		throw new CommandError(
 			"No dev server is running for this checkout.\nStart one with `pnpm dev --background` and `pnpm dev:wait`, or add --e2e for an isolated server with seeded fixture users."
 		);
+	}
 	return server.url;
 }
 
@@ -111,7 +126,9 @@ export async function withServer<Result>(
 	root: string,
 	task: (origin: string) => Promise<Result>
 ): Promise<Result> {
-	if (kind === "dev") return task(await devServerOrigin(root));
+	if (kind === "dev") {
+		return task(await devServerOrigin(root));
+	}
 	const server = await startE2EServer(root);
 	try {
 		return await task(server.origin);
@@ -142,9 +159,12 @@ function personaCredentials(
 	server: ServerKind,
 	root: string
 ): Credentials {
-	if (server === "e2e")
+	if (server === "e2e") {
 		return { email: fixtureEmail(persona), password: FIXTURE_PASSWORD };
-	if (persona === "admin") return readAdminCredentials(root);
+	}
+	if (persona === "admin") {
+		return readAdminCredentials(root);
+	}
 	throw new CommandError(
 		`The ${persona} fixture user exists only in isolated browser-test state; add --e2e.`
 	);
@@ -159,17 +179,19 @@ function emailCredentials(
 		const persona = FIXTURE_PERSONAS.find(
 			(candidate) => fixtureEmail(candidate) === email
 		);
-		if (persona === undefined)
+		if (persona === undefined) {
 			throw new CommandError(
 				`${email} is not a fixture user. Use ${FIXTURE_PERSONAS.map(fixtureEmail).join(", ")}.`
 			);
+		}
 		return { email, password: FIXTURE_PASSWORD };
 	}
 	const admin = readAdminCredentials(root);
-	if (admin.email.toLowerCase() !== email)
+	if (admin.email.toLowerCase() !== email) {
 		throw new CommandError(
 			`Only the local admin's password is known (${admin.email}, in ${ADMIN_PASSWORD_FILE}). Use --as admin, or --e2e for fixture users.`
 		);
+	}
 	return admin;
 }
 
@@ -180,32 +202,40 @@ export function readAdminCredentials(root: string): Credentials {
 	try {
 		text = readFileSync(file, "utf8");
 	} catch (error: unknown) {
-		if (errorCode(error) === "ENOENT")
+		if (errorCode(error) === "ENOENT") {
 			throw new CommandError(
 				`No local admin credentials in ${ADMIN_PASSWORD_FILE}. Run \`pnpm local:setup\`.`
 			);
+		}
 		throw error;
 	}
-	if (Buffer.byteLength(text) > ADMIN_PASSWORD_FILE_BYTES_MAX)
+	if (Buffer.byteLength(text) > ADMIN_PASSWORD_FILE_BYTES_MAX) {
 		throw new CommandError(
 			`${ADMIN_PASSWORD_FILE} is not a credential file.`
 		);
+	}
 	let parsed: unknown;
 	try {
 		parsed = JSON.parse(text);
 	} catch (error: unknown) {
-		if (!(error instanceof SyntaxError)) throw error;
+		if (!(error instanceof SyntaxError)) {
+			throw error;
+		}
 		throw new CommandError(`${ADMIN_PASSWORD_FILE} is not valid JSON.`);
 	}
-	if (typeof parsed !== "object" || parsed === null)
+	const jsonObject = z.looseObject({}).safeParse(parsed);
+	if (!jsonObject.success) {
 		throw new CommandError(`${ADMIN_PASSWORD_FILE} is not a JSON object.`);
-	const email = "email" in parsed ? parsed.email : undefined;
-	const password = "password" in parsed ? parsed.password : undefined;
-	if (typeof email !== "string" || typeof password !== "string")
+	}
+	const credentials = z
+		.object({ email: z.string(), password: z.string() })
+		.safeParse(jsonObject.data);
+	if (!credentials.success) {
 		throw new CommandError(
 			`${ADMIN_PASSWORD_FILE} needs string "email" and "password" fields.`
 		);
-	return { email, password };
+	}
+	return credentials.data;
 }
 
 // Signs in through Better Auth's email endpoint, exactly as the login form
@@ -229,21 +259,24 @@ export async function signIn(
 	}
 	await response.body?.cancel();
 	const cookies = parseSetCookies(response.headers.getSetCookie());
-	if (cookies.length === 0)
+	if (cookies.length === 0) {
 		throw new CommandError(
 			`Sign-in as ${credentials.email} answered HTTP ${response.status} without a session cookie.`
 		);
+	}
 	return { cookies };
 }
 
 export function parseSetCookies(
-	headers: readonly string[]
+	headers: ReadonlyArray<string>
 ): Session["cookies"] {
-	const cookies: { name: string; value: string }[] = [];
+	const cookies: Array<{ name: string; value: string }> = [];
 	for (const header of headers) {
 		const pair = header.split(";", 1)[0] ?? "";
 		const separatorIndex = pair.indexOf("=");
-		if (separatorIndex <= 0) continue;
+		if (separatorIndex <= 0) {
+			continue;
+		}
 		cookies.push({
 			name: pair.slice(0, separatorIndex).trim(),
 			value: pair.slice(separatorIndex + 1).trim(),
@@ -259,8 +292,11 @@ export function cookieHeader(session: Session): string {
 }
 
 function hasControlCharacter(text: string): boolean {
-	for (let index = 0; index < text.length; index += 1)
-		if (text.charCodeAt(index) < 0x20) return true;
+	for (let index = 0; index < text.length; index += 1) {
+		if (text.charCodeAt(index) < 0x20) {
+			return true;
+		}
+	}
 	return false;
 }
 

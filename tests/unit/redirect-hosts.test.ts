@@ -34,8 +34,9 @@ test("APP_URL's host and unlisted hosts, such as version previews, are served", 
 	for (const url of [
 		"https://app.example/app",
 		"https://0ea626d1-old.example.workers.dev/api/readiness",
-	])
+	]) {
 		assert.equal(redirectToAppUrl(new Request(url), env), null);
+	}
 	assert.equal(
 		redirectToAppUrl(new Request("https://old.example.workers.dev/"), {
 			APP_URL: env.APP_URL,

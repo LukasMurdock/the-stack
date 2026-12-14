@@ -19,7 +19,9 @@ export function createAuthStorage(database: D1Database): SecondaryStorage {
 				.first<string>("value");
 		},
 		async set(key, value, ttl) {
-			if (ttl !== undefined) validateTtl(ttl);
+			if (ttl !== undefined) {
+				validateTtl(ttl);
+			}
 			await db
 				.prepare(`INSERT INTO auth_storage (key, value, expires_at)
 				VALUES (?, ?, CASE WHEN ? IS NULL THEN NULL ELSE unixepoch() + ? END)
@@ -54,8 +56,9 @@ export function createAuthStorage(database: D1Database): SecondaryStorage {
 				RETURNING CAST(value AS INTEGER) AS count`)
 				.bind(key, ttl)
 				.first<number>("count");
-			if (value === null)
+			if (value === null) {
 				throw new Error("Auth storage increment returned no value");
+			}
 			return value;
 		},
 	};

@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
+import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import {
 	Dialog,
@@ -25,7 +26,9 @@ export function FormDialog({
 	const [open, setOpen] = useState(false);
 	const change = (next: boolean) => {
 		setOpen(next);
-		if (!next) onClosed?.();
+		if (!next) {
+			onClosed?.();
+		}
 	};
 	return (
 		<Dialog open={open} onOpenChange={change}>

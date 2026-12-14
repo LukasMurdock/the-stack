@@ -1,42 +1,10 @@
-import { execFileSync } from "node:child_process";
 import { expect, test } from "@playwright/test";
-import { e2ePaths } from "../../scripts/testing/e2e.ts";
-import {
-	EMAIL_LAST_SEND_KEY,
-	type EmailSendOutcome,
-} from "../../src/contracts/email-send-outcome";
+import type { EmailSendOutcome } from "../../src/contracts/email-send-outcome";
+import { storeLastEmailSend } from "./local-state";
 
 const fixturePassword = "Browser-test-password-123!";
 
-// Browser runs send no real email, so the failure is faked through the
-// stored record in this run's local CORE_KV, as a provider failure leaves it.
-function storeLastSend(outcome: EmailSendOutcome | null) {
-	const paths = e2ePaths(Number(process.env.STACK_E2E_PORT));
-	const command =
-		outcome === null
-			? ["delete", EMAIL_LAST_SEND_KEY]
-			: ["put", EMAIL_LAST_SEND_KEY, JSON.stringify(outcome)];
-	execFileSync(
-		"pnpm",
-		[
-			"exec",
-			"wrangler",
-			"kv",
-			"key",
-			...command,
-			"--binding",
-			"CORE_KV",
-			"--local",
-			"--config",
-			paths.config,
-			"--persist-to",
-			paths.state,
-		],
-		{ stdio: "pipe" }
-	);
-}
-
-test.afterEach(() => storeLastSend(null));
+test.afterEach(() => storeLastEmailSend(null));
 
 test("admin pages show failing email delivery until a send is accepted", async ({
 	page,
@@ -50,7 +18,7 @@ test("admin pages show failing email delivery until a send is accepted", async (
 		message:
 			"email sending not authorized for subdomain 'mail.company.com'",
 	};
-	storeLastSend(failed);
+	storeLastEmailSend(failed);
 	await page.goto("/app/login");
 	await page.getByLabel("Email", { exact: true }).fill("admin@example.test");
 	await page.getByLabel("Password", { exact: true }).fill(fixturePassword);
@@ -71,7 +39,7 @@ test("admin pages show failing email delivery until a send is accepted", async (
 		"onboarded for Cloudflare Email Sending"
 	);
 
-	storeLastSend({
+	storeLastEmailSend({
 		...failed,
 		outcome: "accepted",
 		code: null,

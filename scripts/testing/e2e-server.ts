@@ -2,7 +2,8 @@
 // run: the same port claim, fixture state and reusable build as a Playwright
 // run, started and stopped around a single command.
 
-import { type ChildProcess, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { closeSync, mkdirSync, openSync, readSync, statSync } from "node:fs";
 import path from "node:path";
 import { CommandError, errorCode } from "../lib/cli.ts";
@@ -15,7 +16,7 @@ export const E2E_PREPARE_TIMEOUT_MS = 20 * 60_000;
 // Matches Playwright's webServer budget for the preview to answer.
 export const E2E_SERVER_READY_TIMEOUT_MS = 300_000;
 // Enough of the server log to show the failing build step.
-const LOG_TAIL_BYTES = 4_096;
+const LOG_TAIL_BYTES = 4096;
 
 export type E2EServer = {
 	readonly origin: string;
@@ -34,7 +35,9 @@ export async function startE2EServer(root: string): Promise<E2EServer> {
 	// A Ctrl-C must not leave a preview holding the port: signal handlers
 	// run synchronously, so kill the preview's process group directly.
 	const interrupt = (signal: NodeJS.Signals) => {
-		if (preview?.pid !== undefined) killGroup(preview.pid);
+		if (preview?.pid !== undefined) {
+			killGroup(preview.pid);
+		}
 		releaseE2EPort(port);
 		process.exit(signal === "SIGINT" ? 130 : 143);
 	};
@@ -43,7 +46,9 @@ export async function startE2EServer(root: string): Promise<E2EServer> {
 	const stop = async () => {
 		process.off("SIGINT", interrupt);
 		process.off("SIGTERM", interrupt);
-		if (preview?.pid !== undefined) await stopProcessTree(preview.pid);
+		if (preview?.pid !== undefined) {
+			await stopProcessTree(preview.pid);
+		}
 		closeSync(logFd);
 		releaseE2EPort(port);
 	};
@@ -62,19 +67,22 @@ export async function startE2EServer(root: string): Promise<E2EServer> {
 		const started = spawnPreview(root, port, logFd);
 		preview = started;
 		const health = await waitForHealth(
-			`http://127.0.0.1:${port}/api/readiness`,
+			() => `http://127.0.0.1:${port}/api/readiness`,
 			{
 				timeoutMs: E2E_SERVER_READY_TIMEOUT_MS,
 				exited: () => started.exitCode !== null,
 			}
 		);
-		if (!health.ok)
+		if (!health.ok) {
 			throw new CommandError(
 				`The isolated server on port ${port} did not become ready (${health.error}).`
 			);
+		}
 	} catch (error: unknown) {
 		await stop();
-		if (!(error instanceof CommandError)) throw error;
+		if (!(error instanceof CommandError)) {
+			throw error;
+		}
 		throw new CommandError(
 			`${error.message}\nLast lines of ${path.relative(root, logFile)}:\n${logTail(logFile)}`
 		);
@@ -134,7 +142,9 @@ function killGroup(pid: number): void {
 		process.kill(-pid, "SIGTERM");
 	} catch (error: unknown) {
 		// The group already exited.
-		if (errorCode(error) !== "ESRCH") throw error;
+		if (errorCode(error) !== "ESRCH") {
+			throw error;
+		}
 	}
 }
 

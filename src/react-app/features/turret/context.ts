@@ -16,7 +16,9 @@ export function subscribeTurretSession(listener: () => void) {
 	};
 }
 function notifySessionChange() {
-	for (const listener of sessionListeners) listener();
+	for (const listener of sessionListeners) {
+		listener();
+	}
 }
 
 function setTurretContext(next: {
@@ -34,13 +36,17 @@ function setTurretContext(next: {
 }
 
 function clearTurretContext(sessionId: string): void {
-	if (ctx?.sessionId !== sessionId) return;
+	if (ctx?.sessionId !== sessionId) {
+		return;
+	}
 	ctx = null;
 	notifySessionChange();
 }
 
 function setLastRrwebTsMs(sessionId: string, ts: number | null): void {
-	if (!ctx || ctx.sessionId !== sessionId) return;
+	if (!ctx || ctx.sessionId !== sessionId) {
+		return;
+	}
 	ctx.lastRrwebTsMs = ts;
 }
 

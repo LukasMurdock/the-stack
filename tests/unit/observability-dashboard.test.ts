@@ -48,7 +48,7 @@ function query(value: TurretSummary | undefined, error = false): SummaryQuery {
 		isFetching: false,
 		isRefetchError: false,
 		dataUpdatedAt: 10_600_000,
-		refetch: async () => ({}),
+		refetch() {},
 	};
 }
 

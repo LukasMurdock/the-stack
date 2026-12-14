@@ -17,5 +17,10 @@
 		"noFallthroughCasesInSwitch": true,
 		"noUncheckedSideEffectImports": true
 	},
-	"include": ["astro.config.mjs", "void.config.ts", "config/*.mjs"]
+	"include": [
+		"astro.config.mjs",
+		"oxlint.config.ts",
+		"void.config.ts",
+		"config/*.mjs"
+	]
 }

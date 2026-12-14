@@ -1,8 +1,8 @@
 import { ApiError } from "../api";
 
-function formError(error: unknown): string {
-	return error instanceof Error
-		? error.message
+function formError(cause: unknown): string {
+	return cause instanceof Error
+		? cause.message
 		: "The change could not be saved. Try again.";
 }
 export function MutationFeedback({
@@ -29,11 +29,12 @@ export function MutationFeedback({
 			</div>
 		);
 	}
-	if (success)
+	if (success) {
 		return (
 			<p role="status" className="text-sm">
 				{success}
 			</p>
 		);
+	}
 	return null;
 }

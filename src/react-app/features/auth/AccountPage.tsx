@@ -1,4 +1,5 @@
-import * as React from "react";
+import { useState } from "react";
+import type { FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { passwordSchema } from "../../../contracts/auth";
@@ -15,10 +16,23 @@ const accountCopy = {
 };
 
 // Better Auth error codes this page words for people.
-const CHANGE_PASSWORD_ERRORS: Record<string, string> = {
+const CHANGE_PASSWORD_ERRORS = {
 	INVALID_PASSWORD: "Your current password is incorrect.",
 	CREDENTIAL_ACCOUNT_NOT_FOUND: "This account has no password to change.",
-};
+} as const;
+
+function changePasswordErrorMessage(
+	code: string | undefined,
+	fallback: string | undefined
+): string {
+	if (code === "INVALID_PASSWORD") {
+		return CHANGE_PASSWORD_ERRORS.INVALID_PASSWORD;
+	}
+	if (code === "CREDENTIAL_ACCOUNT_NOT_FOUND") {
+		return CHANGE_PASSWORD_ERRORS.CREDENTIAL_ACCOUNT_NOT_FOUND;
+	}
+	return fallback ?? "Could not change your password. Try again.";
+}
 
 export function AccountPage() {
 	const accounts = useQuery({
@@ -26,14 +40,27 @@ export function AccountPage() {
 		retry: false,
 		queryFn: async () => {
 			const { data, error } = await authClient.listAccounts();
-			if (error)
+			if (error) {
 				throw new Error(
 					error.message ?? "Could not load your sign-in methods."
 				);
+			}
 			return data;
 		},
 	});
 	const email = authClient.useSession().data?.user.email;
+	let passwordContent = null;
+	if (accounts.isError) {
+		passwordContent = <FieldError>{accounts.error.message}</FieldError>;
+	} else if (!accounts.isPending) {
+		passwordContent = accounts.data.some(
+			(account) => account.providerId === "credential"
+		) ? (
+			<ChangePasswordForm />
+		) : (
+			<NoPassword />
+		);
+	}
 	return (
 		<div className="mx-auto w-full max-w-md space-y-6">
 			<PageHeader title={accountCopy.account} meta={email} />
@@ -44,15 +71,7 @@ export function AccountPage() {
 					accounts.isPending ? { kind: "loading" } : { kind: "ready" }
 				}
 			>
-				{accounts.isPending ? null : accounts.isError ? (
-					<FieldError>{accounts.error.message}</FieldError>
-				) : accounts.data.some(
-						(account) => account.providerId === "credential"
-				  ) ? (
-					<ChangePasswordForm />
-				) : (
-					<NoPassword />
-				)}
+				{passwordContent}
 			</Unit>
 		</div>
 	);
@@ -65,41 +84,41 @@ type FormState =
 	| { readonly kind: "changed"; readonly signedOutOthers: boolean };
 
 function ChangePasswordForm() {
-	const [current, setCurrent] = React.useState("");
-	const [next, setNext] = React.useState("");
-	const [confirm, setConfirm] = React.useState("");
-	const [revokeOtherSessions, setRevokeOtherSessions] = React.useState(true);
-	const [state, setState] = React.useState<FormState>({ kind: "editing" });
+	const [current, setCurrent] = useState("");
+	const [next, setNext] = useState("");
+	const [confirm, setConfirm] = useState("");
+	const [revokeOtherSessions, setRevokeOtherSessions] = useState(true);
+	const [state, setState] = useState<FormState>({ kind: "editing" });
 
-	async function handleSubmit(e: React.FormEvent) {
+	async function handleSubmit(e: FormEvent) {
 		e.preventDefault();
 		const validated = passwordSchema.safeParse(next);
-		if (!validated.success)
+		if (!validated.success) {
 			return setState({
 				kind: "failed",
 				message:
 					validated.error.issues[0]?.message ??
 					"Choose a valid password.",
 			});
-		if (next !== confirm)
+		}
+		if (next !== confirm) {
 			return setState({
 				kind: "failed",
 				message: "New passwords do not match.",
 			});
+		}
 		setState({ kind: "submitting" });
 		const { error } = await authClient.changePassword({
 			currentPassword: current,
 			newPassword: next,
 			revokeOtherSessions,
 		});
-		if (error)
+		if (error) {
 			return setState({
 				kind: "failed",
-				message:
-					(error.code && CHANGE_PASSWORD_ERRORS[error.code]) ??
-					error.message ??
-					"Could not change your password. Try again.",
+				message: changePasswordErrorMessage(error.code, error.message),
 			});
+		}
 		setCurrent("");
 		setNext("");
 		setConfirm("");
@@ -189,12 +208,14 @@ function NoPassword() {
 	const router = useRouter();
 	const session = authClient.useSession();
 	const email = session.data?.user.email;
-	const [state, setState] = React.useState<
-		"idle" | "sending" | "sent" | "failed"
-	>("idle");
+	const [state, setState] = useState<"idle" | "sending" | "sent" | "failed">(
+		"idle"
+	);
 
 	async function sendLink() {
-		if (!email) return;
+		if (!email) {
+			return;
+		}
 		setState("sending");
 		const redirectTo = new URL(
 			router.buildLocation({ to: "/reset-password", search: {} }).href,

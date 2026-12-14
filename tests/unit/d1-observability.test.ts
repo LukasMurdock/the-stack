@@ -2,13 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import Database from "better-sqlite3";
 import { createSqliteD1 } from "../helpers/sqlite-d1";
-import {
-	wrapD1Database,
-	type D1Span,
-} from "../../src/worker/observability/d1Proxy";
+import { wrapD1Database } from "../../src/worker/observability/d1Proxy";
+import type { D1Span } from "../../src/worker/observability/d1Proxy";
 
 function fixture() {
-	const spans: D1Span[] = [];
+	const spans: Array<D1Span> = [];
 	const sqlite = new Database(":memory:");
 	sqlite.exec(
 		"CREATE TABLE users (email TEXT, age INTEGER); INSERT INTO users VALUES ('secret', 50)"

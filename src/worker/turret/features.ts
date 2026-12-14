@@ -1,21 +1,24 @@
-import {
-	turretFeaturesSchema,
-	type TurretFeatures,
-} from "../../contracts/turret-features";
+import { turretFeaturesSchema } from "../../contracts/turret-features";
+import type { TurretFeatures } from "../../contracts/turret-features";
 
-type KVNamespaceRead = {
-	get(key: string, type: "json"): Promise<unknown>;
-};
+type JsonValue =
+	| string
+	| number
+	| boolean
+	| null
+	| ReadonlyArray<JsonValue>
+	| { readonly [key: string]: JsonValue | undefined };
 
-type KVNamespaceWrite = KVNamespaceRead & {
-	put(key: string, value: string): Promise<void>;
-};
+type KVNamespaceRead = Pick<KVNamespace, "get">;
+type KVNamespaceWrite = Pick<KVNamespace, "get" | "put">;
 
 const FEATURES_KEY = "cfg:turret:features";
 
-function normalizeTurretFeatures(input: unknown): TurretFeatures {
+function normalizeTurretFeatures(input: JsonValue | undefined): TurretFeatures {
 	const parsed = turretFeaturesSchema.safeParse(input);
-	if (parsed.success) return parsed.data;
+	if (parsed.success) {
+		return parsed.data;
+	}
 	// If the stored config ever becomes invalid/corrupt, fall back to defaults.
 	return turretFeaturesSchema.parse({});
 }
@@ -23,7 +26,7 @@ function normalizeTurretFeatures(input: unknown): TurretFeatures {
 async function readTurretFeatures(env: {
 	TURRET_CFG: KVNamespaceRead;
 }): Promise<TurretFeatures> {
-	const raw = await env.TURRET_CFG.get(FEATURES_KEY, "json");
+	const raw = await env.TURRET_CFG.get<JsonValue>(FEATURES_KEY, "json");
 	return normalizeTurretFeatures(raw);
 }
 

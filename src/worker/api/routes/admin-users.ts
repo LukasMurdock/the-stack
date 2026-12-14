@@ -7,8 +7,8 @@ import {
 	STARTING_PASSWORD_LENGTH,
 	createUserSchema,
 	createdUserResponseSchema,
-	type CreateUserInput,
 } from "../../../contracts/admin-users";
+import type { CreateUserInput } from "../../../contracts/admin-users";
 import { ProductError } from "../../../features/shared/context";
 import { createAuth } from "../../auth";
 import { generatePassword } from "../../generated-password";
@@ -19,8 +19,8 @@ import {
 	operationErrorHandler,
 	requireAdmin,
 	validationHook,
-	type OperationEnv,
 } from "./_shared/operation-http";
+import type { OperationEnv } from "./_shared/operation-http";
 
 const app = new OpenAPIHono<OperationEnv>({ defaultHook: validationHook });
 app.onError(operationErrorHandler);
@@ -56,7 +56,9 @@ const postUser = createRoute({
 export const routes = app.openapi(postUser, async (c) => {
 	const input = c.req.valid("json");
 	const operation = c.get("operation");
-	if (await emailInUse(operation.db, input.email)) throw duplicateEmail();
+	if (await emailInUse(operation.db, input.email)) {
+		throw duplicateEmail();
+	}
 	const startingPassword = generatePassword(STARTING_PASSWORD_LENGTH);
 	const auth = createAuth(c.env, c.executionCtx, c.get("requestId"));
 	let userId: string;
@@ -67,7 +69,12 @@ export const routes = app.openapi(postUser, async (c) => {
 			password: startingPassword,
 		});
 	} catch (error: unknown) {
-		throw await translateCreateFailure(operation.db, input.email, error);
+		const translated = await translateCreateFailure(
+			operation.db,
+			input.email,
+			error
+		);
+		throw translated ?? error;
 	}
 	recordAdminUserCreatedEvent({
 		actorId: operation.actor.userId,
@@ -130,10 +137,16 @@ async function createUser(
 async function translateCreateFailure(
 	db: CoreDb,
 	email: string,
-	error: unknown
-): Promise<unknown> {
-	if (!(error instanceof APIError)) return error;
-	if (error.statusCode !== 400) return error;
-	if (await emailInUse(db, email)) return duplicateEmail();
-	return new ProductError("invalid_input", error.message);
+	cause: unknown
+): Promise<ProductError | undefined> {
+	if (!(cause instanceof APIError)) {
+		return undefined;
+	}
+	if (cause.statusCode !== 400) {
+		return undefined;
+	}
+	if (await emailInUse(db, email)) {
+		return duplicateEmail();
+	}
+	return new ProductError("invalid_input", cause.message);
 }

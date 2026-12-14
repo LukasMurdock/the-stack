@@ -1,9 +1,6 @@
 import { Button } from "@/components/ui/button";
-import {
-	PAGE_OFFSET_MAX,
-	PAGE_SIZE,
-	type PageInfo,
-} from "@/contracts/pagination";
+import { PAGE_OFFSET_MAX, PAGE_SIZE } from "@/contracts/pagination";
+import type { PageInfo } from "@/contracts/pagination";
 import { formatCount } from "./format";
 
 // Previous and next for a pagedResponse list, with where the page sits in
@@ -16,7 +13,9 @@ export function Pagination({
 	page: PageInfo | undefined;
 	onPage: (offset: number) => void;
 }) {
-	if (!page || (page.offset === 0 && page.total <= PAGE_SIZE)) return null;
+	if (!page || (page.offset === 0 && page.total <= PAGE_SIZE)) {
+		return null;
+	}
 	const { offset, total } = page;
 	const end = Math.min(offset + PAGE_SIZE, total);
 	return (

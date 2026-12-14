@@ -1,4 +1,5 @@
-import { expect, type Page, type BrowserContext } from "@playwright/test";
+import { expect } from "@playwright/test";
+import type { Page, BrowserContext } from "@playwright/test";
 import {
 	organizationResponseSchema,
 	invitationResponseSchema,
@@ -42,7 +43,9 @@ export async function twoOrganizations(page: Page) {
 	const firstName = await createOrganization(page);
 	const firstPath = new URL(page.url()).pathname;
 	const firstId = firstPath.split("/").at(-2);
-	if (!firstId) throw new Error("Organization ID is required.");
+	if (!firstId) {
+		throw new Error("Organization ID is required.");
+	}
 	const secondName = `Studio ${crypto.randomUUID()}`;
 	const response = await page.request.post("/api/organizations", {
 		data: { name: secondName },
@@ -79,7 +82,9 @@ export async function joinedViewer(
 	context: BrowserContext,
 	baseURL: string | undefined
 ) {
-	if (!baseURL) throw new Error("The Worker URL is required.");
+	if (!baseURL) {
+		throw new Error("The Worker URL is required.");
+	}
 	for (const [client, id] of [
 		[owner.request, "owner"],
 		[context.request, "viewer"],

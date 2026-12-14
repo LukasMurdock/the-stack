@@ -2,15 +2,16 @@
 // up front, and passes the values down (Flagship's "evaluate once per
 // request"). Every failure serves the registry default, never an error.
 
-import {
-	featureFlags,
-	type FlagDefinition,
-	type FlagKey,
-	type FlagRegistry,
-	type FlagValue,
+import { featureFlags } from "../contracts/feature-flags";
+import type {
+	FlagDefinition,
+	FlagKey,
+	FlagRegistry,
+	FlagValue,
 } from "../contracts/feature-flags";
 import { normalizeAccountRole } from "../features/auth/policy";
-import { recordFlagFallbacks, type FlagFallback } from "./observability/evlog";
+import { recordFlagFallbacks } from "./observability/evlog";
+import type { FlagFallback } from "./observability/evlog";
 
 // Flagship matches condition values of up to 256 characters. Our IDs are far
 // shorter; anything longer is not an ID we issued.
@@ -71,21 +72,44 @@ export type FlagValues<Key extends FlagKey> = {
 export function flagEvaluationContext(
 	subject: FlagSubject
 ): FlagshipEvaluationContext {
-	const context: Record<string, string> = {
-		role: normalizeAccountRole(subject.role),
-	};
-	if (withinContextBound(subject.userId)) context.userId = subject.userId;
+	const context: FlagshipEvaluationContext = {};
+	context.role = normalizeAccountRole(subject.role);
+	if (withinContextBound(subject.userId)) {
+		context.userId = subject.userId;
+	}
 	if (
 		subject.organizationId !== undefined &&
 		withinContextBound(subject.organizationId)
-	)
+	) {
 		context.organizationId = subject.organizationId;
+	}
 	return context;
 }
 
 function withinContextBound(value: string): boolean {
-	if (value === "") return false;
+	if (value === "") {
+		return false;
+	}
 	return value.length <= FLAG_CONTEXT_VALUE_LENGTH_MAX;
+}
+
+function isFlagEvaluations<
+	Registry extends FlagRegistry,
+	Key extends keyof Registry & string,
+>(
+	evaluations: Readonly<Record<string, FlagEvaluation<unknown>>>,
+	keys: ReadonlyArray<Key>
+): evaluations is FlagEvaluations<Registry, Key> {
+	return keys.every((key) => Object.hasOwn(evaluations, key));
+}
+
+function isFlagValues<Key extends FlagKey>(
+	values: Partial<{
+		-readonly [K in Key]: FlagValue<(typeof featureFlags)[K]>;
+	}>,
+	keys: ReadonlyArray<Key>
+): values is FlagValues<Key> {
+	return keys.every((key) => Object.hasOwn(values, key));
 }
 
 // Evaluates `keys` from any registry: the app passes `featureFlags`, tests
@@ -97,13 +121,14 @@ export async function evaluateFlags<
 	readonly registry: Registry;
 	readonly binding: FlagBinding | undefined;
 	readonly context: FlagshipEvaluationContext;
-	readonly keys: readonly Key[];
+	readonly keys: ReadonlyArray<Key>;
 }): Promise<FlagEvaluations<Registry, Key>> {
 	const entries = await Promise.all(
 		args.keys.map(async (key) => {
 			const definition: FlagDefinition | undefined = args.registry[key];
-			if (definition === undefined)
+			if (definition === undefined) {
 				throw new Error(`Invariant violated: ${key} is not declared`);
+			}
 			const evaluation = await evaluateFlag(
 				key,
 				definition,
@@ -113,9 +138,11 @@ export async function evaluateFlags<
 			return [key, evaluation] as const;
 		})
 	);
-	// SAFETY: one entry per requested key, each evaluated against that key's
-	// own definition, so its value has that definition's schema output.
-	return Object.fromEntries(entries) as FlagEvaluations<Registry, Key>;
+	const evaluations = Object.fromEntries(entries);
+	if (!isFlagEvaluations<Registry, Key>(evaluations, args.keys)) {
+		throw new Error("Invariant violated: missing evaluated flag entry");
+	}
+	return evaluations;
 }
 
 // The app's flags for one request, as plain values. Fallbacks caused by
@@ -123,7 +150,7 @@ export async function evaluateFlags<
 export async function requestFlags<Key extends FlagKey>(args: {
 	readonly binding: FlagBinding | undefined;
 	readonly subject: FlagSubject;
-	readonly keys: readonly Key[];
+	readonly keys: ReadonlyArray<Key>;
 }): Promise<FlagValues<Key>> {
 	const evaluations = await evaluateFlags({
 		registry: featureFlags,
@@ -132,35 +159,49 @@ export async function requestFlags<Key extends FlagKey>(args: {
 		keys: args.keys,
 	});
 	recordFlagFallbacks(misconfiguredFlags(evaluations));
-	const values: Record<string, unknown> = {};
-	for (const key of args.keys) values[key] = evaluations[key].value;
-	// SAFETY: each value is copied from its own key's evaluation.
-	return values as FlagValues<Key>;
+	const values: Partial<{
+		-readonly [K in Key]: FlagValue<(typeof featureFlags)[K]>;
+	}> = {};
+	for (const key of args.keys) {
+		values[key] = evaluations[key].value;
+	}
+	if (!isFlagValues(values, args.keys)) {
+		throw new Error("Invariant violated: missing requested flag value");
+	}
+	return values;
 }
 
 // A missing binding (readiness reports it) and a flag not yet created in
 // Flagship are expected states; everything else means something is wrong.
 function misconfiguredFlags(
 	evaluations: Readonly<Record<string, FlagEvaluation<unknown>>>
-): FlagFallback[] {
-	const fallbacks: FlagFallback[] = [];
+): Array<FlagFallback> {
+	const fallbacks: Array<FlagFallback> = [];
 	for (const [key, evaluation] of Object.entries(evaluations)) {
-		if (evaluation.source === "flagship") continue;
-		if (evaluation.cause === "BINDING_MISSING") continue;
-		if (evaluation.cause === "FLAG_NOT_FOUND") continue;
-		fallbacks.push({
-			key,
-			cause: evaluation.cause,
-			...(evaluation.detail === undefined
-				? {}
-				: { detail: evaluation.detail }),
-		});
+		if (evaluation.source === "flagship") {
+			continue;
+		}
+		if (evaluation.cause === "BINDING_MISSING") {
+			continue;
+		}
+		if (evaluation.cause === "FLAG_NOT_FOUND") {
+			continue;
+		}
+		if (evaluation.detail === undefined) {
+			fallbacks.push({ key, cause: evaluation.cause });
+		} else {
+			fallbacks.push({
+				key,
+				cause: evaluation.cause,
+				detail: evaluation.detail,
+			});
+		}
 	}
 	return fallbacks;
 }
 
-function boundedMessage(error: unknown): string {
-	const message = error instanceof Error ? error.message : String(error);
+function boundedMessage(cause: unknown): string {
+	const message = cause instanceof Error ? cause.message : String(cause);
 	return message.slice(0, ERROR_DETAIL_LENGTH_MAX);
 }
 
@@ -170,12 +211,13 @@ async function evaluateFlag(
 	binding: FlagBinding | undefined,
 	context: FlagshipEvaluationContext
 ): Promise<FlagEvaluation<unknown>> {
-	if (binding === undefined)
+	if (binding === undefined) {
 		return {
 			source: "default",
 			value: definition.default,
 			cause: "BINDING_MISSING",
 		};
+	}
 	let details: FlagshipEvaluationDetails<unknown>;
 	try {
 		details = await flagDetails(key, definition, binding, context);
@@ -189,21 +231,23 @@ async function evaluateFlag(
 			detail: boundedMessage(error),
 		};
 	}
-	if (details.errorCode !== undefined)
+	if (details.errorCode !== undefined) {
 		return {
 			source: "default",
 			value: definition.default,
 			cause: details.errorCode,
 		};
+	}
 	// Flagship checks the primitive type; the schema also bounds the value
 	// (an enum of variants, an object's shape).
 	const parsed = definition.schema.safeParse(details.value);
-	if (!parsed.success)
+	if (!parsed.success) {
 		return {
 			source: "default",
 			value: definition.default,
 			cause: "SCHEMA_MISMATCH",
 		};
+	}
 	return {
 		source: "flagship",
 		value: parsed.data,
@@ -232,7 +276,8 @@ function flagDetails(
 // For /api/readiness and the doctor: without the binding every flag serves
 // its registry default.
 export function flagBindingStatus(binding: FlagBinding | undefined) {
-	if (binding === undefined)
+	if (binding === undefined) {
 		return { binding: "missing", serving: "defaults" } as const;
+	}
 	return { binding: "configured" } as const;
 }

@@ -20,23 +20,34 @@ const trafficSchema = z.looseObject({
 	preview_urls: z.boolean().optional(),
 });
 
+export type TrafficConfig = z.input<typeof trafficSchema>;
+
 // The traffic settings a Cloudflare config leaves to Void's inheritance.
 export function undeclaredTrafficSettings(
-	config: unknown
-): readonly TrafficSetting[] {
+	config: TrafficConfig
+): ReadonlyArray<TrafficSetting> {
 	const parsed = trafficSchema.parse(config);
-	const missing: TrafficSetting[] = [];
-	if (parsed.routes === undefined && parsed.route === undefined)
+	const missing: Array<TrafficSetting> = [];
+	if (parsed.routes === undefined && parsed.route === undefined) {
 		missing.push("routes");
-	if (parsed.workers_dev === undefined) missing.push("workers_dev");
-	if (parsed.preview_urls === undefined) missing.push("preview_urls");
+	}
+	if (parsed.workers_dev === undefined) {
+		missing.push("workers_dev");
+	}
+	if (parsed.preview_urls === undefined) {
+		missing.push("preview_urls");
+	}
 	return missing;
 }
 
 // One problem naming every undeclared setting, or none.
-export function trafficConfigProblems(config: unknown): readonly string[] {
+export function trafficConfigProblems(
+	config: TrafficConfig
+): ReadonlyArray<string> {
 	const missing = undeclaredTrafficSettings(config);
-	if (missing.length === 0) return [];
+	if (missing.length === 0) {
+		return [];
+	}
 	return [
 		`The production config does not declare ${missing.join(", ")}. void deploy refuses to republish a Worker it did not upload ("dashboard-managed routes or visibility") unless routes, workers_dev and preview_urls are all explicit. Declare them in deploymentCloudflare (config/cloudflare.mjs): routes: [] for none, workers_dev and preview_urls true or false.`,
 	];

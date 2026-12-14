@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { buildCommit } from "../../scripts/lib/build-commit.ts";
 import {
-	type CheckRun,
 	mergeAction,
 	parseCheckRuns,
 	parseTarget,
@@ -10,22 +9,24 @@ import {
 	readinessWarnings,
 	summarizeChecks,
 } from "../../scripts/lib/release.ts";
+import type { CheckRun } from "../../scripts/lib/release.ts";
 import {
 	CI_POLL_INTERVAL_MS,
 	CI_WAIT_TIMEOUT_MS_DEFAULT,
-	type ReleaseIo,
 	waitForChecks,
 } from "../../scripts/ci-wait.ts";
-import {
-	LIVE_WAIT_TIMEOUT_MS_DEFAULT,
-	ship,
-	type ShipOptions,
-} from "../../scripts/ship.ts";
+import type { ReleaseIo } from "../../scripts/ci-wait.ts";
+import { LIVE_WAIT_TIMEOUT_MS_DEFAULT, ship } from "../../scripts/ship.ts";
+import type { ShipOptions } from "../../scripts/ship.ts";
 
 type Result = { status: number; stdout: string; stderr: string };
-type Handler = string | ((args: string[]) => Result | string);
+type Handler = (args: Array<string>) => Result;
 
 const ok = (stdout = ""): Result => ({ status: 0, stdout, stderr: "" });
+const answer =
+	(stdout: string): Handler =>
+	() =>
+		ok(stdout);
 const sha = "a".repeat(40);
 const mergeSha = "b".repeat(40);
 const ciTiming = {
@@ -67,10 +68,10 @@ function fakeIo(
 	handlers: Record<string, Handler>,
 	health: Array<{ commit: string | null; version?: string } | null> = []
 ) {
-	const calls: string[] = [];
-	const lines: string[] = [];
+	const calls: Array<string> = [];
+	const lines: Array<string> = [];
 	let clockMs = 0;
-	const io: ReleaseIo & { calls: string[]; lines: string[] } = {
+	const io: ReleaseIo & { calls: Array<string>; lines: Array<string> } = {
 		calls,
 		lines,
 		exec(command, args) {
@@ -79,17 +80,20 @@ function fakeIo(
 			const key = Object.keys(handlers)
 				.sort((a, b) => b.length - a.length)
 				.find((prefix) => call.startsWith(prefix));
-			if (!key) return ok();
+			if (!key) {
+				return ok();
+			}
 			const handler = handlers[key];
-			if (handler === undefined) return ok();
-			const result =
-				typeof handler === "string" ? handler : handler([...args]);
-			return typeof result === "string" ? ok(result) : result;
+			if (handler === undefined) {
+				return ok();
+			}
+			return handler([...args]);
 		},
 		async fetch(url) {
 			calls.push(`fetch ${url}`);
-			if (url.endsWith("/api/readiness"))
+			if (url.endsWith("/api/readiness")) {
 				return new Response("{}", { status: 200 });
+			}
 			const body = health.length > 1 ? health.shift() : health[0];
 			return body
 				? Response.json({ ok: true, ...body })
@@ -106,29 +110,46 @@ function fakeIo(
 	return io;
 }
 
-function checkRuns(...sequence: CheckRun[][]): Handler {
+function checkRuns(...sequence: Array<Array<CheckRun>>): Handler {
 	return () => {
 		const runs =
 			(sequence.length > 1 ? sequence.shift() : sequence[0]) ?? [];
-		return JSON.stringify({ total_count: runs.length, check_runs: runs });
+		return ok(
+			JSON.stringify({ total_count: runs.length, check_runs: runs })
+		);
 	};
 }
 
-function prView(...states: string[]): Handler {
+function prView(...states: Array<string>): Handler {
 	return () => {
 		const state =
 			(states.length > 1 ? states.shift() : states[0]) ?? "OPEN";
-		return JSON.stringify({
-			number: 7,
-			title: "Feature",
-			url: "https://github.com/o/r/pull/7",
-			state,
-			isDraft: false,
-			baseRefName: "main",
-			headRefOid: sha,
-			mergeCommit: state === "MERGED" ? { oid: mergeSha } : null,
-		});
+		return ok(
+			JSON.stringify({
+				number: 7,
+				title: "Feature",
+				url: "https://github.com/o/r/pull/7",
+				state,
+				isDraft: false,
+				baseRefName: "main",
+				headRefOid: sha,
+				mergeCommit: state === "MERGED" ? { oid: mergeSha } : null,
+			})
+		);
 	};
+}
+
+type ReadinessLastSend = {
+	readonly outcome: "accepted" | "failed";
+	readonly atMs: number;
+	readonly code: string | null;
+} | null;
+
+function readinessBody(lastSend: ReadinessLastSend): string {
+	return JSON.stringify({
+		ok: true,
+		email: { delivery: "provider", lastSend },
+	});
 }
 
 test("check verdicts stay pending until every run finishes and fail on any bad conclusion", () => {
@@ -191,14 +212,17 @@ test("ci:wait polls until checks pass, and reports failing jobs with log tails",
 
 	const failing = fakeIo({
 		"gh api": checkRuns([run("fast", "completed", "failure", 77)]),
-		"gh run view --job 77 --log-failed": [
-			...Array.from(
-				{ length: 60 },
-				(_, i) => `fast\tTest\t2026-10-05T23:45:38.0599202Z line ${i}`
-			),
-			"fast\tTest\t2026-10-05T23:45:38.0599202Z ##[error]tests failed",
-			"fast\tPost\t2026-10-05T23:45:39.0000000Z Post job cleanup.",
-		].join("\n"),
+		"gh run view --job 77 --log-failed": answer(
+			[
+				...Array.from(
+					{ length: 60 },
+					(_, i) =>
+						`fast\tTest\t2026-10-05T23:45:38.0599202Z line ${i}`
+				),
+				"fast\tTest\t2026-10-05T23:45:38.0599202Z ##[error]tests failed",
+				"fast\tPost\t2026-10-05T23:45:39.0000000Z Post job cleanup.",
+			].join("\n")
+		),
 	});
 	await assert.rejects(
 		waitForChecks(failing, sha, ciTiming),
@@ -224,10 +248,10 @@ test("ci:wait polls until checks pass, and reports failing jobs with log tails",
 test("ship waits for CI, merges once, deploys, and confirms production serves the commit", async () => {
 	const io = fakeIo(
 		{
-			"git status --porcelain": "",
+			"git status --porcelain": answer(""),
 			"gh pr view": prView("OPEN", "MERGED"),
 			"gh api": checkRuns([run("fast", "completed", "success")]),
-			"git rev-parse HEAD": mergeSha,
+			"git rev-parse HEAD": answer(mergeSha),
 		},
 		[
 			{ commit: "old" },
@@ -264,9 +288,9 @@ test("ship waits for CI, merges once, deploys, and confirms production serves th
 test("ship resumes a merged PR without merging again and skips a deploy already live", async () => {
 	const handlers = {
 		// Resource IDs a failed deploy recorded must not block the rerun.
-		"git status --porcelain": " M void.lock.json",
+		"git status --porcelain": answer(" M void.lock.json"),
 		"gh pr view": prView("MERGED"),
-		"git rev-parse HEAD": mergeSha,
+		"git rev-parse HEAD": answer(mergeSha),
 	};
 	const redeploy = fakeIo(handlers, [
 		{ commit: "old" },
@@ -284,21 +308,23 @@ test("ship resumes a merged PR without merging again and skips a deploy already 
 
 test("ship stops before production changes when it cannot ship safely", async () => {
 	const failedCi = fakeIo({
-		"git status --porcelain": "",
+		"git status --porcelain": answer(""),
 		"gh pr view": prView("OPEN"),
 		"gh api": checkRuns([run("fast", "completed", "failure")]),
 	});
 	await assert.rejects(ship(failedCi, shipOptions, config), /CI failed/);
 	assert.ok(!failedCi.calls.some((c) => /gh pr merge|deploy\.mjs/.test(c)));
 
-	const dirty = fakeIo({ "git status --porcelain": " M file.ts" });
+	const dirty = fakeIo({
+		"git status --porcelain": answer(" M file.ts"),
+	});
 	await assert.rejects(ship(dirty, shipOptions, config), /Commit or stash/);
 
 	const notLive = fakeIo(
 		{
-			"git status --porcelain": "",
+			"git status --porcelain": answer(""),
 			"gh pr view": prView("MERGED"),
-			"git rev-parse HEAD": mergeSha,
+			"git rev-parse HEAD": answer(mergeSha),
 		},
 		[{ commit: "old" }]
 	);
@@ -343,9 +369,9 @@ test("ci:wait refuses to judge a commit whose check runs do not fit one page", (
 
 test("ship reports why production never served the commit", async () => {
 	const unreachable = fakeIo({
-		"git status --porcelain": "",
+		"git status --porcelain": answer(""),
 		"gh pr view": prView("MERGED"),
-		"git rev-parse HEAD": mergeSha,
+		"git rev-parse HEAD": answer(mergeSha),
 	});
 	unreachable.fetch = async () => {
 		throw new TypeError("fetch failed", {
@@ -367,21 +393,21 @@ test("the build commit rejects a STACK_COMMIT that is not a full SHA", () => {
 });
 
 test("readiness warns only when the last email send failed", () => {
-	const body = (lastSend: unknown) =>
-		JSON.stringify({ ok: true, email: { delivery: "provider", lastSend } });
 	assert.deepEqual(readinessWarnings("<html>"), []);
 	assert.deepEqual(readinessWarnings("{}"), []);
 	assert.deepEqual(
 		readinessWarnings(JSON.stringify({ email: { delivery: "log_only" } })),
 		[]
 	);
-	assert.deepEqual(readinessWarnings(body(null)), []);
+	assert.deepEqual(readinessWarnings(readinessBody(null)), []);
 	assert.deepEqual(
-		readinessWarnings(body({ outcome: "accepted", atMs: 0, code: null })),
+		readinessWarnings(
+			readinessBody({ outcome: "accepted", atMs: 0, code: null })
+		),
 		[]
 	);
 	const [warning] = readinessWarnings(
-		body({ outcome: "failed", atMs: 0, code: null })
+		readinessBody({ outcome: "failed", atMs: 0, code: null })
 	);
 	assert.equal(
 		warning,

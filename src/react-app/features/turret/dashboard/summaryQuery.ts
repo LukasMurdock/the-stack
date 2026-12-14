@@ -5,4 +5,4 @@ import type { TurretSummary } from "../queries";
 export type SummaryQuery = Pick<
 	UseQueryResult<TurretSummary>,
 	"data" | "isError" | "isFetching" | "isRefetchError" | "dataUpdatedAt"
-> & { refetch: () => Promise<unknown> };
+> & { refetch: () => void };

@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { z } from "zod";
 
 import {
 	deploymentCloudflare,
@@ -26,8 +27,11 @@ function warn(message) {
 	process.stdout.write(`WARN ${message}\n`);
 }
 
+let failed = false;
+
 /** @param {string} message */
 function fail(message) {
+	failed = true;
 	process.stdout.write(`FAIL ${message}\n`);
 }
 
@@ -41,24 +45,19 @@ function describe(error) {
 const cwd = process.cwd();
 const devVarsPath = path.resolve(cwd, ".env");
 
-let failed = false;
-
 if (!fs.existsSync(devVarsPath)) {
 	fail("Missing .env. Run: pnpm local:setup");
-	failed = true;
 } else {
 	ok("Found .env");
 	const parsed = loadLocalEnv();
 	if (parsed.error) {
 		fail(`Could not parse .env: ${parsed.error.message}`);
-		failed = true;
 	} else {
 		const required = ["BETTER_AUTH_SECRET", "APP_URL", "ADMIN_EMAIL"];
 		for (const key of required) {
 			const value = process.env[key];
 			if (!value || value === "replace-me") {
 				fail(`Missing required env var: ${key}`);
-				failed = true;
 			} else {
 				ok(`Configured ${key}`);
 			}
@@ -73,7 +72,6 @@ if (!fs.existsSync(devVarsPath)) {
 				fail(
 					`${key} still uses replace-me. Set it to an empty string to disable it locally, or configure a real value.`
 				);
-				failed = true;
 			}
 		}
 
@@ -85,14 +83,12 @@ if (!fs.existsSync(devVarsPath)) {
 					appUrl.protocol !== "https:"
 				) {
 					fail("APP_URL must use http or https");
-					failed = true;
 				} else {
 					ok(`APP_URL is valid (${appUrl.origin})`);
 				}
 			} catch {
 				// Reporting the bad value is this check's purpose.
 				fail(`APP_URL is not a valid URL: ${process.env.APP_URL}`);
-				failed = true;
 			}
 		}
 
@@ -118,7 +114,6 @@ if (!fs.existsSync(devVarsPath)) {
 			fail(
 				`Invalid TURRET_MODE: ${process.env.TURRET_MODE} (expected off, basic, or full)`
 			);
-			failed = true;
 		} else {
 			ok(`Turret mode: ${turretMode}`);
 		}
@@ -132,7 +127,6 @@ if (!fs.existsSync(devVarsPath)) {
 			fail(
 				`Invalid AUTH_SIGNUP_MODE: ${process.env.AUTH_SIGNUP_MODE} (expected invite_only or open)`
 			);
-			failed = true;
 		}
 	}
 }
@@ -145,7 +139,6 @@ try {
 } catch (error) {
 	// Reported as a failed check; the doctor keeps checking the rest.
 	fail(`Node is not available in PATH (${describe(error)})`);
-	failed = true;
 }
 
 try {
@@ -157,7 +150,6 @@ try {
 	fail(
 		`Void not available via pnpm exec (install dependencies with pnpm install): ${describe(error)}`
 	);
-	failed = true;
 }
 
 // Email is optional, so these only warn. Production secrets and the
@@ -244,21 +236,34 @@ if (failed) {
 	process.exit(1);
 }
 
+const lockFlagshipSchema = z.looseObject({
+	resolved: z.looseObject({
+		flagship: z.array(
+			z.looseObject({
+				binding: z.unknown(),
+				app_id: z.string().optional(),
+			})
+		),
+	}),
+});
+
 // The app ID deploy recorded, if it has run. Void owns this file's format.
 /** @returns {string | undefined} */
 function recordedFlagshipAppId() {
 	const lockPath = path.resolve(cwd, "void.lock.json");
-	if (!fs.existsSync(lockPath)) return undefined;
+	if (!fs.existsSync(lockPath)) {
+		return undefined;
+	}
 	/** @type {unknown} */
 	const lock = JSON.parse(fs.readFileSync(lockPath, "utf8"));
-	if (typeof lock !== "object" || lock === null || !("resolved" in lock))
+	const parsed = lockFlagshipSchema.safeParse(lock);
+	if (!parsed.success) {
 		return undefined;
-	const { resolved } = lock;
-	if (typeof resolved !== "object" || resolved === null) return undefined;
-	if (!("flagship" in resolved) || !Array.isArray(resolved.flagship))
-		return undefined;
-	for (const entry of resolved.flagship)
-		if (entry?.binding === "FLAGS" && typeof entry.app_id === "string")
+	}
+	for (const entry of parsed.data.resolved.flagship) {
+		if (entry.binding === "FLAGS" && entry.app_id !== undefined) {
 			return entry.app_id;
+		}
+	}
 	return undefined;
 }

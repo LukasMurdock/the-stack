@@ -1,18 +1,16 @@
 import { pageSchema } from "../../contracts/pagination";
+import type { z } from "zod";
 import { and, eq, sql } from "drizzle-orm";
 import { memberships, organizations } from "../../bindings/d1/core/schema";
 import { createOrganizationSchema } from "../../contracts/organizations";
 import { resourceIdSchema } from "../../contracts/operation";
-import {
-	commandInput,
-	ProductError,
-	type OperationContext,
-} from "../shared/context";
+import { commandInput, ProductError } from "../shared/context";
+import type { OperationContext } from "../shared/context";
 import { matchedRows, readPage } from "../shared/paging";
 
 export async function listOrganizations(
 	context: OperationContext,
-	input: unknown = {}
+	input: z.input<typeof pageSchema> = {}
 ) {
 	const { offset } = commandInput(pageSchema, input);
 	return readPage(
@@ -55,13 +53,14 @@ export async function getOrganization(
 				eq(memberships.userId, context.actor.userId)
 			)
 		);
-	if (!organization)
+	if (!organization) {
 		throw new ProductError("not_found", "Organization not found.");
+	}
 	return organization;
 }
 export async function createOrganization(
 	context: OperationContext,
-	input: unknown
+	input: z.input<typeof createOrganizationSchema>
 ) {
 	const command = commandInput(createOrganizationSchema, input);
 	const id = crypto.randomUUID();

@@ -1,19 +1,21 @@
-function normalizeSqlShape(sql: string): string {
+function normalizeSqlPattern(sql: string): string {
 	let out = sql;
 
 	// Replace string literals with '?'
-	out = out.replace(/'(?:''|[^'])*'/g, "?");
-	out = out.replace(/"(?:""|[^"])*"/g, "?");
+	out = out.replaceAll(/'(?:''|[^'])*'/g, "?");
+	out = out.replaceAll(/"(?:""|[^"])*"/g, "?");
 
 	// Replace numeric literals with '?'
-	out = out.replace(/\b\d+(?:\.\d+)?\b/g, "?");
+	out = out.replaceAll(/\b\d+(?:\.\d+)?\b/g, "?");
 
 	// Collapse whitespace
-	out = out.replace(/\s+/g, " ").trim();
+	out = out.replaceAll(/\s+/g, " ").trim();
 
 	// Cap to avoid huge spans
-	if (out.length > 2000) out = out.slice(0, 2000);
+	if (out.length > 2000) {
+		out = out.slice(0, 2000);
+	}
 	return out;
 }
 
-export { normalizeSqlShape };
+export { normalizeSqlPattern };

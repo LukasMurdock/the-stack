@@ -1,9 +1,9 @@
 import { z } from "zod";
 import {
-	type TurretWorkflow,
 	turretOutcomeStatusSchema,
 	turretWorkflowSchema,
 } from "../../../contracts/turret-outcomes";
+import type { TurretWorkflow } from "../../../contracts/turret-outcomes";
 import {
 	turretListPageDefaults,
 	turretListPageSchema,

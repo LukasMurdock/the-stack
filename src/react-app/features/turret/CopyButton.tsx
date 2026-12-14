@@ -6,6 +6,26 @@ type CopyState = "idle" | "copied" | "failed";
 
 const RESET_MS = 2000;
 
+function copyButtonLabel(state: CopyState, idleLabel: string): string {
+	if (state === "copied") {
+		return "Copied";
+	}
+	if (state === "failed") {
+		return "Copy failed";
+	}
+	return idleLabel;
+}
+
+function copyStatusAnnouncement(state: CopyState, noun: string): string {
+	if (state === "copied") {
+		return `${noun} copied`;
+	}
+	if (state === "failed") {
+		return `Couldn't copy ${noun}. Select the text to copy it manually.`;
+	}
+	return "";
+}
+
 // Copies `value` and reports the outcome visibly and to screen readers.
 // Clipboard writes can reject (permissions, insecure context, unfocused
 // document), so failure is surfaced instead of silently ignored.
@@ -15,8 +35,9 @@ function CopyButton(props: { value: string; label: string; noun: string }) {
 
 	useEffect(
 		() => () => {
-			if (resetTimer.current != null)
+			if (resetTimer.current !== null) {
 				window.clearTimeout(resetTimer.current);
+			}
 		},
 		[]
 	);
@@ -33,7 +54,9 @@ function CopyButton(props: { value: string; label: string; noun: string }) {
 			next = "failed";
 		}
 		setState(next);
-		if (resetTimer.current != null) window.clearTimeout(resetTimer.current);
+		if (resetTimer.current !== null) {
+			window.clearTimeout(resetTimer.current);
+		}
 		resetTimer.current = window.setTimeout(
 			() => setState("idle"),
 			RESET_MS
@@ -48,18 +71,10 @@ function CopyButton(props: { value: string; label: string; noun: string }) {
 				size="xs"
 				onClick={() => void copy()}
 			>
-				{state === "copied"
-					? "Copied"
-					: state === "failed"
-						? "Copy failed"
-						: props.label}
+				{copyButtonLabel(state, props.label)}
 			</Button>
 			<span role="status" className="sr-only">
-				{state === "copied"
-					? `${props.noun} copied`
-					: state === "failed"
-						? `Couldn't copy ${props.noun}. Select the text to copy it manually.`
-						: ""}
+				{copyStatusAnnouncement(state, props.noun)}
 			</span>
 		</>
 	);

@@ -208,9 +208,20 @@ export const routes = app
 			const now = Date.now();
 			const { from, to } = resolveWindow(query, now);
 			const status = attemptStatus(now);
-			const rows = await makeTurretDb(c.env.TURRET_DB).all<
-				Record<string, unknown>
-			>(sql`
+			const rows = await makeTurretDb(c.env.TURRET_DB).all<{
+				id: string;
+				sessionId: string;
+				userId: string;
+				userEmail: string | null;
+				status: string;
+				startedAt: number;
+				lastEventAt: number;
+				succeededAt: number | null;
+				failures: number;
+				lastFailureAt: number | null;
+				lastFailureReason: string | null;
+				replayAvailable: number;
+			}>(sql`
 				SELECT a.id, a.session_id AS sessionId, a.user_id AS userId,
 					s.user_email AS userEmail, ${status} AS status,
 					a.started_at AS startedAt, a.last_event_at AS lastEventAt,

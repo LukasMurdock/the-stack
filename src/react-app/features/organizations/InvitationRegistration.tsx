@@ -14,7 +14,7 @@ export function InvitationRegistration({
 	onRegistered,
 }: {
 	token: string;
-	onRegistered: () => Promise<unknown>;
+	onRegistered: () => Promise<void>;
 }) {
 	const register = useMutation({
 		mutationFn: async (

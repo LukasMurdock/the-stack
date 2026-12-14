@@ -1,8 +1,8 @@
 import { drizzle } from "drizzle-orm/d1";
-import * as schema from "./schema";
+import { coreSchema } from "./schema";
 
 function makeCoreDb(db: D1Database) {
-	return drizzle(db, { schema, casing: "snake_case" });
+	return drizzle(db, { schema: coreSchema, casing: "snake_case" });
 }
 
 type CoreDb = ReturnType<typeof makeCoreDb>;

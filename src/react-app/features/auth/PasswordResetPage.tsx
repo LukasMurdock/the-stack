@@ -1,5 +1,6 @@
 import { passwordSchema } from "../../../contracts/auth";
-import * as React from "react";
+import { useState } from "react";
+import type { FormEvent } from "react";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { authClient } from "../../auth";
 import { Button } from "@/components/ui/button";
@@ -22,20 +23,20 @@ export function PasswordResetPage({
 	const navigate = useNavigate();
 	const router = useRouter();
 
-	const [email, setEmail] = React.useState("");
-	const [password, setPassword] = React.useState("");
-	const [confirm, setConfirm] = React.useState("");
-	const [error, setError] = React.useState<string | null>(
+	const [email, setEmail] = useState("");
+	const [password, setPassword] = useState("");
+	const [confirm, setConfirm] = useState("");
+	const [error, setError] = useState<string | null>(
 		invalidToken
 			? "This reset link is invalid or expired. Request a new one."
 			: null
 	);
-	const [isSubmitting, setIsSubmitting] = React.useState(false);
-	const [requestSent, setRequestSent] = React.useState(false);
+	const [isSubmitting, setIsSubmitting] = useState(false);
+	const [requestSent, setRequestSent] = useState(false);
 
 	const isResettingPassword = Boolean(token);
 
-	async function handleRequestReset(e: React.FormEvent) {
+	async function handleRequestReset(e: FormEvent) {
 		e.preventDefault();
 		setError(null);
 		setRequestSent(false);
@@ -67,7 +68,7 @@ export function PasswordResetPage({
 		}
 	}
 
-	async function handleSubmitNewPassword(e: React.FormEvent) {
+	async function handleSubmitNewPassword(e: FormEvent) {
 		e.preventDefault();
 		setError(null);
 
@@ -101,7 +102,7 @@ export function PasswordResetPage({
 				return;
 			}
 
-			navigate({ to: "/login", search: {} });
+			await navigate({ to: "/login", search: {} });
 		} finally {
 			setIsSubmitting(false);
 		}

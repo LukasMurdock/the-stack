@@ -36,12 +36,13 @@ const readinessSchema = z.object({
 // Real API router, Better Auth and migrated SQLite; only the Cloudflare
 // send_email binding and KV are fakes.
 async function deliveryFixture(t: test.TestContext) {
-	for (const method of ["log", "info", "warn", "error"] as const)
+	for (const method of ["log", "info", "warn", "error"] as const) {
 		t.mock.method(console, method, () => {});
+	}
 	const f = productFixture();
 	t.after(() => f.sqlite.close());
 	const store = fakeKv();
-	const sent: string[] = [];
+	const sent: Array<string> = [];
 	let failing = true;
 	const env = testBindings({
 		CORE_DB: f.binding,
@@ -55,10 +56,11 @@ async function deliveryFixture(t: test.TestContext) {
 		EMAIL_FROM: "noreply@mail.company.com",
 		SEND_EMAIL: {
 			async send(message) {
-				if (failing)
+				if (failing) {
 					throw Object.assign(new Error(providerMessage), {
 						code: "E_SENDER_DOMAIN_NOT_AVAILABLE",
 					});
+				}
 				sent.push(String(message.to));
 				return { messageId: "accepted-id" };
 			},
@@ -68,12 +70,13 @@ async function deliveryFixture(t: test.TestContext) {
 		.prepare("update auth_user set role = 'admin' where id = 'owner'")
 		.run();
 	const passwordHash = await hashPassword(fixturePassword);
-	for (const id of ["owner", "viewer"])
+	for (const id of ["owner", "viewer"]) {
 		f.sqlite
 			.prepare(
 				"insert into auth_account (id, account_id, provider_id, user_id, password, updated_at) values (?, ?, 'credential', ?, ?, ?)"
 			)
 			.run(crypto.randomUUID(), id, id, passwordHash, Date.now());
+	}
 	const auth = createAuth(env);
 	const app = new Hono<{ Bindings: Bindings }>();
 	app.route("/api", api);
@@ -115,8 +118,10 @@ async function deliveryFixture(t: test.TestContext) {
 			return signedIn.token;
 		},
 		emailDelivery(token?: string) {
-			const requestHeaders: Record<string, string> = { Origin: origin };
-			if (token) requestHeaders.Authorization = `Bearer ${token}`;
+			const requestHeaders = new Headers({ Origin: origin });
+			if (token) {
+				requestHeaders.set("Authorization", `Bearer ${token}`);
+			}
 			return app.request(
 				`${origin}/api/internal/email-delivery`,
 				{ headers: requestHeaders },

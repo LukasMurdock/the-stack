@@ -4,15 +4,16 @@
 // and an `origin` remote; no GitHub API. Every read here changes nothing, so
 // `--dry-run` and the real run evaluate the same preconditions.
 
-import { capture, COMMAND_TIMEOUT_MS, type ReleaseIo } from "../ci-wait.ts";
+import { capture, COMMAND_TIMEOUT_MS } from "../ci-wait.ts";
+import type { ReleaseIo } from "../ci-wait.ts";
 import {
 	checkProof,
 	formatChanges,
 	PROOF_NOTES_REF,
-	type ProofCheckOptions,
 	WORKING_TREE_STATUS_ARGS,
 	workingTreeChanges,
 } from "./proof.ts";
+import type { ProofCheckOptions } from "./proof.ts";
 import { productionOrigin, ReleaseError } from "./release.ts";
 
 export const TRUNK_REMOTE = "origin";
@@ -47,7 +48,7 @@ export type Landing = {
 
 export type TrunkState = {
 	readonly commit: string;
-	readonly preconditions: readonly Precondition[];
+	readonly preconditions: ReadonlyArray<Precondition>;
 	// null when any precondition failed.
 	readonly landing: Landing | null;
 };
@@ -79,12 +80,14 @@ export function readTrunkState(
 		origin.precondition,
 	];
 	const allOk = preconditions.every((precondition) => precondition.ok);
-	if (!allOk || remote.kind !== "read" || origin.value === null)
+	if (!allOk || remote.kind !== "read" || origin.value === null) {
 		return { commit, preconditions, landing: null };
+	}
 	const localNotesSha = readLocalNotesSha(io);
 	// A passing proof was read from this ref a moment ago.
-	if (localNotesSha === null)
+	if (localNotesSha === null) {
 		throw new Error(`Invariant violated: ${PROOF_NOTES_REF} is missing.`);
+	}
 	return {
 		commit,
 		preconditions,
@@ -98,7 +101,7 @@ export function readTrunkState(
 }
 
 export function formatPreconditions(
-	preconditions: readonly Precondition[]
+	preconditions: ReadonlyArray<Precondition>
 ): string {
 	return preconditions
 		.map((precondition) => {
@@ -113,12 +116,13 @@ function checkCleanTree(io: ReleaseIo): Precondition {
 	const name = "clean tree";
 	const status = capture(io, "git", [...WORKING_TREE_STATUS_ARGS]);
 	const changes = workingTreeChanges(status, DEPLOY_STATE_PATHS);
-	if (changes.length === 0)
+	if (changes.length === 0) {
 		return {
 			name,
 			ok: true,
 			detail: "no uncommitted or untracked changes",
 		};
+	}
 	return {
 		name,
 		ok: false,
@@ -131,8 +135,9 @@ function checkCleanTree(io: ReleaseIo): Precondition {
 function proofPrecondition(proof: ReturnType<typeof checkProof>): Precondition {
 	const name = "proof";
 	const tree = proof.target.tree.slice(0, 12);
-	if (proof.ok)
+	if (proof.ok) {
 		return { name, ok: true, detail: `passing proof of tree ${tree}` };
+	}
 	return {
 		name,
 		ok: false,
@@ -151,11 +156,12 @@ function readRemoteRefs(io: ReleaseIo): RemoteRead {
 		["ls-remote", TRUNK_REMOTE, TRUNK_BRANCH_REF, PROOF_NOTES_REF],
 		{ stdio: "capture", timeoutMs: COMMAND_TIMEOUT_MS }
 	);
-	if (result.status !== 0)
+	if (result.status !== 0) {
 		return {
 			kind: "unreachable",
 			reason: (result.stderr || result.stdout).trim(),
 		};
+	}
 	return { kind: "read", refs: parseRemoteRefs(result.stdout) };
 }
 
@@ -164,12 +170,19 @@ export function parseRemoteRefs(output: string): RemoteRefs {
 	let mainSha: string | null = null;
 	let notesSha: string | null = null;
 	for (const line of output.split("\n")) {
-		if (line.trim() === "") continue;
+		if (line.trim() === "") {
+			continue;
+		}
 		const [sha, ref, ...extra] = line.trim().split("\t");
-		if (sha === undefined || !SHA_PATTERN.test(sha) || extra.length > 0)
+		if (sha === undefined || !SHA_PATTERN.test(sha) || extra.length > 0) {
 			throw new ReleaseError(`Unexpected git ls-remote line: ${line}`);
-		if (ref === TRUNK_BRANCH_REF) mainSha = sha;
-		if (ref === PROOF_NOTES_REF) notesSha = sha;
+		}
+		if (ref === TRUNK_BRANCH_REF) {
+			mainSha = sha;
+		}
+		if (ref === PROOF_NOTES_REF) {
+			notesSha = sha;
+		}
 	}
 	return { mainSha, notesSha };
 }
@@ -180,25 +193,29 @@ function checkFastForward(
 	remote: RemoteRead
 ): Precondition {
 	const name = "fast-forward";
-	if (remote.kind === "unreachable")
+	if (remote.kind === "unreachable") {
 		return {
 			name,
 			ok: false,
 			detail: `cannot read ${TRUNK_REMOTE}: ${remote.reason}\nFix the remote or its credentials, then rerun pnpm ship.`,
 		};
+	}
 	const mainSha = remote.refs.mainSha;
-	if (mainSha === null)
+	if (mainSha === null) {
 		return { name, ok: true, detail: `${TRUNK_REMOTE} has no main yet` };
-	if (mainSha === commit)
+	}
+	if (mainSha === commit) {
 		return { name, ok: true, detail: `${TRUNK_REMOTE} main is HEAD` };
+	}
 	// A main HEAD descends from is in the local object store; a missing
 	// object therefore means main moved past what this checkout has seen.
-	if (hasCommit(io, mainSha) && isAncestor(io, mainSha, commit))
+	if (hasCommit(io, mainSha) && isAncestor(io, mainSha, commit)) {
 		return {
 			name,
 			ok: true,
 			detail: `${TRUNK_REMOTE} main ${mainSha.slice(0, 12)} is an ancestor of HEAD`,
 		};
+	}
 	return {
 		name,
 		ok: false,
@@ -209,17 +226,21 @@ function checkFastForward(
 	};
 }
 
-function checkOrigin(appUrl: string): {
+type OriginCheck = {
 	readonly precondition: Precondition;
 	readonly value: string | null;
-} {
+};
+
+function checkOrigin(appUrl: string): OriginCheck {
 	const name = "production origin";
 	try {
 		const value = productionOrigin(appUrl);
 		return { precondition: { name, ok: true, detail: value }, value };
 	} catch (error: unknown) {
 		// The parse failure is this precondition's result, reported with the rest.
-		if (!(error instanceof ReleaseError)) throw error;
+		if (!(error instanceof ReleaseError)) {
+			throw error;
+		}
 		return {
 			precondition: { name, ok: false, detail: error.message },
 			value: null,
@@ -241,8 +262,12 @@ function isAncestor(io: ReleaseIo, ancestor: string, commit: string): boolean {
 		["merge-base", "--is-ancestor", ancestor, commit],
 		{ stdio: "capture", timeoutMs: COMMAND_TIMEOUT_MS }
 	);
-	if (result.status === 0) return true;
-	if (result.status === 1) return false;
+	if (result.status === 0) {
+		return true;
+	}
+	if (result.status === 1) {
+		return false;
+	}
 	throw new ReleaseError(
 		`git merge-base --is-ancestor ${ancestor} ${commit} failed: ${result.stderr.trim()}`
 	);
@@ -254,7 +279,9 @@ function readLocalNotesSha(io: ReleaseIo): string | null {
 		["rev-parse", "--verify", "--quiet", PROOF_NOTES_REF],
 		{ stdio: "capture", timeoutMs: COMMAND_TIMEOUT_MS }
 	);
-	if (result.status !== 0) return null;
+	if (result.status !== 0) {
+		return null;
+	}
 	return result.stdout.trim();
 }
 
@@ -262,16 +289,22 @@ function readLocalNotesSha(io: ReleaseIo): string | null {
 // local note (equal, or local is an ancestor of origin's).
 function alreadyLanded(io: ReleaseIo, landing: Landing): boolean {
 	const { remote, commit, localNotesSha } = landing;
-	if (remote.mainSha !== commit) return false;
-	if (remote.notesSha === null) return false;
-	if (remote.notesSha === localNotesSha) return true;
+	if (remote.mainSha !== commit) {
+		return false;
+	}
+	if (remote.notesSha === null) {
+		return false;
+	}
+	if (remote.notesSha === localNotesSha) {
+		return true;
+	}
 	return (
 		hasCommit(io, remote.notesSha) &&
 		isAncestor(io, localNotesSha, remote.notesSha)
 	);
 }
 
-function pushArgs(commit: string): readonly string[] {
+function pushArgs(commit: string): ReadonlyArray<string> {
 	return [
 		"push",
 		"--atomic",
@@ -282,13 +315,17 @@ function pushArgs(commit: string): readonly string[] {
 }
 
 // The landing steps a run would take, for --dry-run.
-export function describeLanding(io: ReleaseIo, landing: Landing): string[] {
+export function describeLanding(
+	io: ReleaseIo,
+	landing: Landing
+): Array<string> {
 	const { remote, localNotesSha } = landing;
-	const steps: string[] = [];
-	if (remote.notesSha !== null && remote.notesSha !== localNotesSha)
+	const steps: Array<string> = [];
+	if (remote.notesSha !== null && remote.notesSha !== localNotesSha) {
 		steps.push(
 			`fetch ${TRUNK_REMOTE}'s ${PROOF_NOTES_REF} into ${PROOF_NOTES_INCOMING_REF} and merge it (strategy ours)`
 		);
+	}
 	if (alreadyLanded(io, landing)) {
 		steps.push(
 			`skip the push: ${TRUNK_REMOTE} main is HEAD and has its proof note`
@@ -311,23 +348,26 @@ export function landOnMain(
 	if (remote.notesSha !== null && remote.notesSha !== localNotesSha) {
 		mergeRemoteNotes(io);
 		const merged = readLocalNotesSha(io);
-		if (merged === null)
+		if (merged === null) {
 			throw new Error(`Invariant violated: ${PROOF_NOTES_REF} vanished.`);
+		}
 		localNotesSha = merged;
 	}
-	if (alreadyLanded(io, { ...landing, localNotesSha }))
+	if (alreadyLanded(io, { ...landing, localNotesSha })) {
 		return "already-landed";
+	}
 	const args = pushArgs(commit);
 	io.log(`git ${args.join(" ")}`);
 	const result = io.exec("git", args, {
 		stdio: "capture",
 		timeoutMs: COMMAND_TIMEOUT_MS,
 	});
-	if (result.status !== 0)
+	if (result.status !== 0) {
 		throw new ReleaseError(
 			`git push --atomic failed; nothing was pushed:\n${(result.stderr || result.stdout).trim()}\n` +
 				"Rerun pnpm ship. If main moved, rebase onto origin/main and rerun pnpm proof first."
 		);
+	}
 	return "pushed";
 }
 
@@ -368,6 +408,8 @@ function deleteIncomingRef(io: ReleaseIo): void {
 		["rev-parse", "--verify", "--quiet", PROOF_NOTES_INCOMING_REF],
 		{ stdio: "capture", timeoutMs: COMMAND_TIMEOUT_MS }
 	);
-	if (exists.status !== 0) return;
+	if (exists.status !== 0) {
+		return;
+	}
 	capture(io, "git", ["update-ref", "-d", PROOF_NOTES_INCOMING_REF]);
 }

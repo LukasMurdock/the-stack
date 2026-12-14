@@ -169,7 +169,9 @@ export async function linkFeedbackToIssue(
 		where: eq(turretUserFeedback.id, feedbackId),
 		columns: { ts: true, sessionId: true, message: true },
 	});
-	if (!report) return false;
+	if (!report) {
+		return false;
+	}
 	const linked = sql`EXISTS (
 		SELECT 1 FROM turret_issue_feedback
 		WHERE feedback_id = ${feedbackId} AND fingerprint = ${fingerprint}
@@ -204,8 +206,9 @@ export async function linkFeedbackToIssue(
 			linked
 		).getSQL(),
 	]);
-	if (link === undefined)
+	if (link === undefined) {
 		throw new Error("Invariant violated: one result per statement.");
+	}
 	return link.meta.changes > 0;
 }
 
@@ -225,6 +228,73 @@ export function issueActivity(input: {
 			${JSON.stringify(input.detail)}, ${input.now}
 		WHERE ${issueHasEvidence(input.fingerprint)} AND ${input.when ?? sql`1`}
 	`;
+}
+
+function buildPatchActivityStatements(input: {
+	fingerprint: string;
+	actorId: string;
+	body: TurretIssuePatch;
+	status: TurretIssueStatus;
+	resolvedInVersionId: string | null;
+	allowed: SQL;
+	stored: (column: string) => SQL;
+	now: number;
+}): Array<SQL> {
+	const {
+		fingerprint,
+		actorId,
+		body,
+		status,
+		resolvedInVersionId,
+		allowed,
+		stored,
+		now,
+	} = input;
+	const statements: Array<SQL> = [];
+	if (body.status !== undefined) {
+		statements.push(
+			issueActivity({
+				fingerprint,
+				actorId,
+				kind: "status",
+				detail:
+					status === "resolved"
+						? { status, resolveIn: body.resolveIn ?? "now" }
+						: { status },
+				now,
+				when: sql`${allowed} AND (
+					${status} IS NOT COALESCE(${stored("status")}, 'open')
+					OR (${status} = 'resolved'
+						AND ${resolvedInVersionId} IS NOT ${stored("resolved_in_version_id")})
+				)`,
+			})
+		);
+	}
+	if (body.priority !== undefined) {
+		statements.push(
+			issueActivity({
+				fingerprint,
+				actorId,
+				kind: "priority",
+				detail: { priority: body.priority },
+				now,
+				when: sql`${allowed} AND ${body.priority} IS NOT COALESCE(${stored("priority")}, 'medium')`,
+			})
+		);
+	}
+	if (body.assigneeId !== undefined) {
+		statements.push(
+			issueActivity({
+				fingerprint,
+				actorId,
+				kind: "assignee",
+				detail: { assigneeId: body.assigneeId },
+				now,
+				when: sql`${allowed} AND ${body.assigneeId} IS NOT ${stored("assignee_id")}`,
+			})
+		);
+	}
+	return statements;
 }
 
 export async function patchIssue(
@@ -251,48 +321,16 @@ export async function patchIssue(
 				);
 	// Activity rows precede the write in one batch, so each compares its
 	// new value with the stored one and records only real changes.
-	const activity = [
-		body.status === undefined
-			? null
-			: issueActivity({
-					fingerprint,
-					actorId,
-					kind: "status",
-					detail:
-						status === "resolved"
-							? {
-									status,
-									resolveIn: body.resolveIn ?? "now",
-								}
-							: { status },
-					now,
-					when: sql`${allowed} AND (
-								${status} IS NOT COALESCE(${stored("status")}, 'open')
-								OR (${status} = 'resolved'
-									AND ${resolvedInVersionId} IS NOT ${stored("resolved_in_version_id")})
-							)`,
-				}),
-		body.priority === undefined
-			? null
-			: issueActivity({
-					fingerprint,
-					actorId,
-					kind: "priority",
-					detail: { priority: body.priority },
-					now,
-					when: sql`${allowed} AND ${body.priority} IS NOT COALESCE(${stored("priority")}, 'medium')`,
-				}),
-		body.assigneeId === undefined
-			? null
-			: issueActivity({
-					fingerprint,
-					actorId,
-					kind: "assignee",
-					detail: { assigneeId: body.assigneeId },
-					now,
-					when: sql`${allowed} AND ${body.assigneeId} IS NOT ${stored("assignee_id")}`,
-				}),
-	].filter((statement) => statement !== null);
+	const activity = buildPatchActivityStatements({
+		fingerprint,
+		actorId,
+		body,
+		status,
+		resolvedInVersionId,
+		allowed,
+		stored,
+		now,
+	});
 	// Existence and patch semantics belong to the write statement. Omitted
 	// fields retain their current stored value, including concurrent edits.
 	// A status change records when resolution began and clears any

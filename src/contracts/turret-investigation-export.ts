@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 // Playback starts shortly before the focused evidence so the lead-up is visible.
-export const TURRET_REPLAY_LEAD_MS = 5_000;
+export const TURRET_REPLAY_LEAD_MS = 5000;
 // The nearby timeline covers the lead-up to the focus and its aftermath.
 export const TURRET_NEARBY_BEFORE_MS = 2 * 60_000;
 export const TURRET_NEARBY_AFTER_MS = 30_000;

@@ -13,8 +13,8 @@ import {
 	parseCommandLine,
 	runCli,
 	UsageError,
-	type Command,
 } from "./lib/cli.ts";
+import type { Command } from "./lib/cli.ts";
 
 const USAGE = `Usage: pnpm deps:outdated
 
@@ -48,20 +48,25 @@ export type OutdatedPackage = {
 const PNPM_OUTPUT_BYTES_MAX = 4 * 1024 * 1024;
 
 export function parseDepsOutdatedOptions(
-	argv: readonly string[]
+	argv: ReadonlyArray<string>
 ): Command<Record<string, never>> {
 	const parsed = parseCommandLine(argv, {
 		help: { type: "boolean", short: "h" },
 	});
-	if (parsed.positionals.length > 0)
+	if (parsed.positionals.length > 0) {
 		throw new UsageError(`Unexpected argument: ${parsed.positionals[0]}`);
-	if (parsed.values.help) return { kind: "help" };
+	}
+	if (parsed.values.help) {
+		return { kind: "help" };
+	}
 	return { kind: "run", options: {} };
 }
 
-function versionParts(version: string): readonly number[] | null {
+function versionParts(version: string): ReadonlyArray<number> | null {
 	const match = /^(\d+)\.(\d+)\.(\d+)/.exec(version);
-	if (!match) return null;
+	if (!match) {
+		return null;
+	}
 	return [Number(match[1]), Number(match[2]), Number(match[3])];
 }
 
@@ -70,12 +75,20 @@ function versionParts(version: string): readonly number[] | null {
 export function bumpOf(current: string, latest: string): Bump {
 	const from = versionParts(current);
 	const to = versionParts(latest);
-	if (!from || !to) return "major";
+	if (!from || !to) {
+		return "major";
+	}
 	const [fromMajor, fromMinor] = from;
 	const [toMajor, toMinor] = to;
-	if (fromMajor !== toMajor) return "major";
-	if (fromMajor === 0 && fromMinor !== toMinor) return "major";
-	if (fromMinor !== toMinor) return "minor";
+	if (fromMajor !== toMajor) {
+		return "major";
+	}
+	if (fromMajor === 0 && fromMinor !== toMinor) {
+		return "major";
+	}
+	if (fromMinor !== toMinor) {
+		return "minor";
+	}
 	return "patch";
 }
 
@@ -86,9 +99,13 @@ function heldReason(
 	latest: string,
 	nodeMajor: number | null
 ): string | null {
-	if (name !== "@types/node" || nodeMajor === null) return null;
+	if (name !== "@types/node" || nodeMajor === null) {
+		return null;
+	}
 	const latestMajor = versionParts(latest)?.[0];
-	if (latestMajor === undefined || latestMajor <= nodeMajor) return null;
+	if (latestMajor === undefined || latestMajor <= nodeMajor) {
+		return null;
+	}
 	return `follows the Node ${nodeMajor} runtime (package.json engines)`;
 }
 
@@ -100,7 +117,7 @@ export function nodeMajorOf(engines: string | undefined): number | null {
 export function parseOutdated(
 	json: string,
 	nodeMajor: number | null
-): readonly OutdatedPackage[] {
+): ReadonlyArray<OutdatedPackage> {
 	const report: Outdated = outdatedSchema.parse(JSON.parse(json));
 	return Object.entries(report)
 		.map(([name, entry]) => ({
@@ -114,7 +131,7 @@ export function parseOutdated(
 		.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-function table(packages: readonly OutdatedPackage[]): string[] {
+function table(packages: ReadonlyArray<OutdatedPackage>): Array<string> {
 	return [
 		"| Package | Current | Latest |",
 		"| --- | --- | --- |",
@@ -122,15 +139,17 @@ function table(packages: readonly OutdatedPackage[]): string[] {
 	];
 }
 
-export function formatReport(packages: readonly OutdatedPackage[]): string {
-	if (packages.length === 0) return "All dependencies are up to date.\n";
+export function formatReport(packages: ReadonlyArray<OutdatedPackage>): string {
+	if (packages.length === 0) {
+		return "All dependencies are up to date.\n";
+	}
 	const offered = packages.filter((p) => p.held === null);
 	const held = packages.filter((p) => p.held !== null);
 	const safe = offered.filter((p) => p.bump !== "major");
 	const major = offered.filter((p) => p.bump === "major");
 	const deprecated = packages.filter((p) => p.deprecated);
 	const lines = [`# Outdated dependencies (${packages.length})`, ""];
-	if (safe.length > 0)
+	if (safe.length > 0) {
 		lines.push(
 			`## Patch and minor (${safe.length}): one commit`,
 			"",
@@ -143,48 +162,56 @@ export function formatReport(packages: readonly OutdatedPackage[]): string {
 			"```",
 			""
 		);
-	if (major.length > 0)
+	}
+	if (major.length > 0) {
 		lines.push(
 			`## Major (${major.length}): one commit each, after reading the changelog`,
 			"",
 			...table(major),
 			""
 		);
-	if (held.length > 0)
+	}
+	if (held.length > 0) {
 		lines.push(
 			`## Held (${held.length})`,
 			"",
 			...held.map((p) => `- ${p.name} ${p.latest}: ${p.held ?? ""}`),
 			""
 		);
-	if (deprecated.length > 0)
+	}
+	if (deprecated.length > 0) {
 		lines.push(
 			`## Deprecated (${deprecated.length}): replace`,
 			"",
 			...deprecated.map((p) => `- ${p.name}`),
 			""
 		);
+	}
 	return `${lines.join("\n")}\n`;
 }
 
 // `pnpm outdated` exits 1 when anything is outdated; only a missing or
 // unparseable report is a failure.
-function readOutdated(nodeMajor: number | null): readonly OutdatedPackage[] {
+function readOutdated(
+	nodeMajor: number | null
+): ReadonlyArray<OutdatedPackage> {
 	const result = spawnSync("pnpm", ["outdated", "--format", "json"], {
 		encoding: "utf8",
 		maxBuffer: PNPM_OUTPUT_BYTES_MAX,
 	});
-	if (result.error)
+	if (result.error) {
 		throw new CommandError(`Could not run pnpm: ${result.error.message}`);
-	if (result.status !== 0 && result.status !== 1)
+	}
+	if (result.status !== 0 && result.status !== 1) {
 		throw new CommandError(
 			`pnpm outdated exited ${result.status}: ${result.stderr.trim()}`
 		);
+	}
 	const json = result.stdout.trim();
 	return json === "" ? [] : parseOutdated(json, nodeMajor);
 }
 
-if (isEntryPoint(import.meta.url))
+if (isEntryPoint(import.meta.url)) {
 	await runCli({
 		usage: USAGE,
 		parse: () => parseDepsOutdatedOptions(process.argv.slice(2)),
@@ -196,3 +223,4 @@ if (isEntryPoint(import.meta.url))
 			process.stdout.write(formatReport(readOutdated(nodeMajor)));
 		},
 	});
+}

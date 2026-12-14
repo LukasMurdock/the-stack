@@ -8,11 +8,17 @@ export function jumpReplayToTimestamp(
 	player: RrwebPlayerInstance | null,
 	timestampMs: number
 ): void {
-	if (!player) return;
+	if (!player) {
+		return;
+	}
 	const meta = player.getMetaData?.();
-	if (!meta || typeof meta.startTime !== "number") return;
+	if (!meta || !Number.isFinite(meta.startTime)) {
+		return;
+	}
 	const totalTime =
-		typeof meta.totalTime === "number" ? meta.totalTime : Infinity;
+		meta.totalTime !== undefined && Number.isFinite(meta.totalTime)
+			? meta.totalTime
+			: Infinity;
 	const offset = Math.max(
 		0,
 		Math.min(totalTime, timestampMs - meta.startTime)

@@ -33,7 +33,9 @@ test("password recovery follows its callback, enforces the shared policy, and re
 		console,
 		"log",
 		(label: string, payload?: { url?: string }) => {
-			if (label === "[email:log-only:url]") resetUrl = payload?.url;
+			if (label === "[email:log-only:url]") {
+				resetUrl = payload?.url;
+			}
 		}
 	);
 	const callback = `${origin}/app/reset-password`;
@@ -54,13 +56,14 @@ test("password recovery follows its callback, enforces the shared policy, and re
 	for (const password of [
 		"x".repeat((passwordSchema.minLength ?? 0) - 1),
 		"x".repeat((passwordSchema.maxLength ?? 0) + 1),
-	])
+	]) {
 		await assert.rejects(
 			auth.api.resetPassword({
 				headers,
 				body: { token, newPassword: password },
 			})
 		);
+	}
 	const password = "Recovered-credential-492873!";
 	await auth.api.resetPassword({
 		headers,

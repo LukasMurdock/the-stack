@@ -1,11 +1,31 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { hc } from "hono/client";
 import { z } from "zod";
 import type { ApiType } from "../../src/worker/api";
 import { jsonOrThrow } from "../../src/react-app/api";
 
+const events = [
+	{ type: 2, timestamp: 1000, data: { node: {} } },
+	{
+		type: 6,
+		timestamp: 1100,
+		data: {
+			plugin: "rrweb/console@1",
+			payload: {
+				level: "error",
+				payload: ['"Playback console fixture"'],
+				trace: [],
+			},
+		},
+	},
+];
+const chunk = { seq: 0, events, ts_start: 1000, ts_end: 1100 };
+
 async function playbackFixture(page: Page, baseURL: string | undefined) {
-	if (!baseURL) throw new Error("Worker URL is required.");
+	if (!baseURL) {
+		throw new Error("Worker URL is required.");
+	}
 	const signedIn = await page.request.post("/api/auth/sign-in/email", {
 		headers: { Origin: baseURL },
 		data: {
@@ -30,6 +50,13 @@ async function playbackFixture(page: Page, baseURL: string | undefined) {
 	const param = { id: initialized.session_id };
 	const header = { authorization: `Bearer ${initialized.upload_token}` };
 	await jsonOrThrow(
+		await session.chunk.$post({
+			param,
+			header,
+			json: chunk,
+		})
+	);
+	await jsonOrThrow(
 		await session.error.$post({
 			param,
 			header,
@@ -48,31 +75,11 @@ async function playbackFixture(page: Page, baseURL: string | undefined) {
 		})
 	);
 	const readPath = `/api/internal/turret/replay-session/${initialized.session_id}`;
-	await page.route(`**${readPath}/chunks`, (route) =>
-		route.fulfill({ json: { chunks: [{ seq: 0 }] } })
-	);
 	return {
 		readPath,
 		path: `/app/ts_admin/turret/replay-sessions/${initialized.session_id}`,
 	};
 }
-
-const events = [
-	{ type: 2, timestamp: 1000, data: { node: {} } },
-	{
-		type: 6,
-		timestamp: 1100,
-		data: {
-			plugin: "rrweb/console@1",
-			payload: {
-				level: "error",
-				payload: ['"Playback console fixture"'],
-				trace: [],
-			},
-		},
-	},
-];
-const chunk = { seq: 0, events, ts_start: 1000, ts_end: 1100 };
 
 function playerModule(throws = false) {
 	return `export default class Player {
@@ -89,13 +96,19 @@ function playerModule(throws = false) {
 	}`;
 }
 
-for (const failure of ["library", "construction"] as const) {
+for (const { failure, expectedError } of [
+	{ failure: "library", expectedError: "Failed to load replay:" },
+	{
+		failure: "construction",
+		expectedError: "Failed to load replay: Player construction failed",
+	},
+] as const) {
 	test(`${failure} failure leaves replay controls disabled and clears partial mounting`, async ({
 		page,
 		baseURL,
 	}) => {
 		const fixture = await playbackFixture(page, baseURL);
-		const errors: string[] = [];
+		const errors: Array<string> = [];
 		page.on("pageerror", (error) => errors.push(error.message));
 		await page.route("**/rrweb-player.*.js", (route) =>
 			failure === "library"
@@ -105,23 +118,13 @@ for (const failure of ["library", "construction"] as const) {
 						body: playerModule(failure === "construction"),
 					})
 		);
-		await page.route(`**${fixture.readPath}/chunk/0`, (route) =>
-			route.fulfill({ json: chunk })
-		);
 		await page.goto(fixture.path);
 		await expect(
-			page.getByText("Failed to load replay:", { exact: false })
+			page.getByText(expectedError, { exact: false })
 		).toBeVisible();
 		await expect(
 			page.getByText("Mounted playback fixture", { exact: true })
 		).not.toBeVisible();
-		if (failure === "construction")
-			await expect(
-				page.getByText(
-					"Failed to load replay: Player construction failed",
-					{ exact: true }
-				)
-			).toBeVisible();
 		for (const tab of ["Errors", "Feedback"] as const) {
 			await page.getByRole("tab", { name: tab, exact: true }).click();
 			await expect(
@@ -153,7 +156,7 @@ test("jump controls wait for mounting, seek consistently and clean up on navigat
 	await page.route(`**${fixture.readPath}/chunk/0`, async (route) => {
 		requested.resolve();
 		await release.promise;
-		await route.fulfill({ json: chunk });
+		await route.continue();
 	});
 	await page.goto(fixture.path);
 	await requested.promise;
@@ -209,7 +212,7 @@ test("leaving a pending replay aborts its chunks and cannot mount a late player"
 		requested.resolve();
 		await release.promise;
 		try {
-			await route.fulfill({ json: chunk });
+			await route.continue();
 		} finally {
 			handled.resolve();
 		}

@@ -120,6 +120,7 @@ const turretRequestSpanSchema = z.object({
 	kind: z.string(),
 	db: z.string().nullable(),
 	durationMs: z.number(),
+	// oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- Matches the turret_request_spans.sql_shape column and API/client contract.
 	sqlShape: z.string().nullable(),
 	rowsRead: z.number().nullable(),
 	rowsWritten: z.number().nullable(),

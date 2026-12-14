@@ -1,9 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {
-	describeEmailDelivery,
-	type EmailDeliveryInput,
-} from "../../src/contracts/email-delivery";
+import { describeEmailDelivery } from "../../src/contracts/email-delivery";
+import type { EmailDeliveryInput } from "../../src/contracts/email-delivery";
 
 const production: EmailDeliveryInput = {
 	appEnv: "production",
@@ -35,7 +33,7 @@ test("a configured provider can send", () => {
 });
 
 test("local environments log instead of sending", () => {
-	for (const appEnv of ["local", "dev", "development", "test"])
+	for (const appEnv of ["local", "dev", "development", "test"]) {
 		assert.deepEqual(
 			describeEmailDelivery({
 				...production,
@@ -46,6 +44,7 @@ test("local environments log instead of sending", () => {
 			{ delivery: "log_only" },
 			appEnv
 		);
+	}
 });
 
 test("each missing piece names its reason", () => {
@@ -75,8 +74,9 @@ test("each missing piece names its reason", () => {
 	for (const [override, reason] of cases) {
 		const status = describeEmailDelivery({ ...production, ...override });
 		assert.equal(status.delivery, "unavailable", JSON.stringify(override));
-		if (status.delivery === "unavailable")
+		if (status.delivery === "unavailable") {
 			assert.match(status.reason, reason);
+		}
 	}
 	assert.equal(
 		describeEmailDelivery({

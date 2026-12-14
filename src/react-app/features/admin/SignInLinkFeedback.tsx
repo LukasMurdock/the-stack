@@ -1,10 +1,7 @@
 import type { UseMutationResult } from "@tanstack/react-query";
 import { MutationFeedback } from "../../forms/feedback";
-import {
-	signInLinkCopy,
-	type SignInLinkSent,
-	type SignInLinkTarget,
-} from "./useSignInLink";
+import { signInLinkCopy } from "./useSignInLink";
+import type { SignInLinkSent, SignInLinkTarget } from "./useSignInLink";
 
 export function SignInLinkFeedback({
 	send,

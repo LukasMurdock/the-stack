@@ -1,9 +1,15 @@
 "use client";
 
-import * as React from "react";
+import { useMemo } from "react";
 import { Slider as SliderPrimitive } from "@base-ui/react/slider";
 
 import { cn } from "@/lib/utils";
+
+function isNumberArray(
+	input: number | ReadonlyArray<number> | undefined
+): input is ReadonlyArray<number> {
+	return Array.isArray(input);
+}
 
 function Slider({
 	className,
@@ -13,15 +19,15 @@ function Slider({
 	max = 100,
 	...props
 }: SliderPrimitive.Root.Props) {
-	const _values = React.useMemo(
-		() =>
-			Array.isArray(value)
-				? value
-				: Array.isArray(defaultValue)
-					? defaultValue
-					: [min, max],
-		[value, defaultValue, min, max]
-	);
+	const _values = useMemo<ReadonlyArray<number>>(() => {
+		if (isNumberArray(value)) {
+			return value;
+		}
+		if (isNumberArray(defaultValue)) {
+			return defaultValue;
+		}
+		return [min, max];
+	}, [value, defaultValue, min, max]);
 
 	return (
 		<SliderPrimitive.Root

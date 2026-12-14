@@ -1,14 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {
-	traceOperation,
-	type TraceSpan,
-} from "../../src/worker/observability/tracing";
+import { traceOperation } from "../../src/worker/observability/tracing";
+import type { TraceSpan } from "../../src/worker/observability/tracing";
 
 test("tracing annotates native spans, records failures and preserves the error", async () => {
-	const errors: unknown[] = [];
-	const attributes: unknown[] = [];
-	const names: string[] = [];
+	const errors: Array<unknown> = [];
+	const attributes: Array<unknown> = [];
+	const names: Array<string> = [];
 	const span: TraceSpan = {
 		setAttributes(value) {
 			attributes.push(value);

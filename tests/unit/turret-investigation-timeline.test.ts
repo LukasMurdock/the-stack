@@ -57,7 +57,7 @@ test("investigation timelines order evidence causally and honor half-open window
 
 test("offsets read as signed distances from the occurrence", () => {
 	assert.equal(formatOffset(0), "0s");
-	assert.equal(formatOffset(-3_250), "−3.3s");
-	assert.equal(formatOffset(1_000), "+1.0s");
+	assert.equal(formatOffset(-3250), "−3.3s");
+	assert.equal(formatOffset(1000), "+1.0s");
 	assert.equal(formatOffset(-125_000), "−2m 05s");
 });

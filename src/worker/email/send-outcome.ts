@@ -3,8 +3,8 @@ import {
 	boundedErrorCode,
 	emailSendOutcomeSchema,
 	sanitizeProviderMessage,
-	type EmailSendOutcome,
 } from "../../contracts/email-send-outcome";
+import type { EmailSendOutcome } from "../../contracts/email-send-outcome";
 import { recordEmailOutcomeStoreFailure } from "../observability/evlog";
 import type { EmailType } from "./send-email";
 
@@ -46,7 +46,9 @@ export async function readLastSend(
 	store: EmailOutcomeStore
 ): Promise<EmailSendOutcome | null> {
 	const raw = await store.get(EMAIL_LAST_SEND_KEY);
-	if (raw === null) return null;
+	if (raw === null) {
+		return null;
+	}
 	let json: unknown;
 	try {
 		json = JSON.parse(raw);
@@ -65,7 +67,9 @@ export function needsWrite(
 	current: EmailSendOutcome | null,
 	next: EmailSendOutcome
 ): boolean {
-	if (next.outcome === "failed") return true;
+	if (next.outcome === "failed") {
+		return true;
+	}
 	return current?.outcome !== "accepted";
 }
 
@@ -75,7 +79,9 @@ export async function recordEmailSendOutcome(
 ): Promise<"written" | "unchanged"> {
 	if (next.outcome === "accepted") {
 		const current = await readLastSend(store);
-		if (!needsWrite(current, next)) return "unchanged";
+		if (!needsWrite(current, next)) {
+			return "unchanged";
+		}
 	}
 	await store.put(EMAIL_LAST_SEND_KEY, JSON.stringify(next));
 	return "written";
@@ -88,7 +94,9 @@ export async function recordEmailSendOutcomeSafely(
 	next: EmailSendOutcome
 ): Promise<void> {
 	// Unit tests that call the sender without CORE_KV; the Worker always binds it.
-	if (store === undefined) return;
+	if (store === undefined) {
+		return;
+	}
 	try {
 		await recordEmailSendOutcome(store, next);
 	} catch (error: unknown) {

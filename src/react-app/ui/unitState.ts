@@ -8,14 +8,24 @@ export type UnitState =
 // A list's Unit state from its query: skeleton while loading, retry on
 // error, `empty` copy when it has no rows.
 export function queryState(
-	query: { isPending: boolean; isError: boolean; refetch: () => unknown },
+	query: { isPending: boolean; isError: boolean; refetch: () => void },
 	count: number,
 	empty: string
 ): UnitState {
-	if (query.isPending) return { kind: "loading" };
-	if (query.isError)
-		return { kind: "error", retry: () => void query.refetch() };
-	if (count === 0) return { kind: "empty", title: empty };
+	if (query.isPending) {
+		return { kind: "loading" };
+	}
+	if (query.isError) {
+		return {
+			kind: "error",
+			retry: () => {
+				query.refetch();
+			},
+		};
+	}
+	if (count === 0) {
+		return { kind: "empty", title: empty };
+	}
 	return { kind: "ready" };
 }
 

@@ -15,8 +15,9 @@ export const productErrors = {
 	unavailable: { status: 503, description: "Service unavailable" },
 } as const;
 export type ProductErrorCode = keyof typeof productErrors;
-// SAFETY: Object.keys returns exactly the string keys of this closed declaration.
-const errorCodes = Object.keys(productErrors) as ProductErrorCode[];
+const errorCodes = Object.keys(productErrors).filter(
+	(code): code is ProductErrorCode => Object.hasOwn(productErrors, code)
+);
 export const productErrorSchema = z.object({
 	error: z.object({
 		code: z.enum(errorCodes),

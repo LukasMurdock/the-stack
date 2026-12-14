@@ -8,10 +8,10 @@ const WS_RE = /\s+/g;
 
 function normalizeMessage(input: string): string {
 	let out = input.trim();
-	out = out.replace(WS_RE, " ");
-	out = out.replace(UUID_RE, "<id>");
-	out = out.replace(LONG_HEX_RE, "<id>");
-	out = out.replace(LONG_NUM_RE, "<num>");
+	out = out.replaceAll(WS_RE, " ");
+	out = out.replaceAll(UUID_RE, "<id>");
+	out = out.replaceAll(LONG_HEX_RE, "<id>");
+	out = out.replaceAll(LONG_NUM_RE, "<num>");
 	return out;
 }
 
@@ -25,12 +25,12 @@ function normalizeStackKey(stack: string): string {
 	const outLines = lines.map((line) => {
 		let out = line;
 		// Strip querystrings in URLs to avoid cache-buster noise.
-		out = out.replace(/(https?:\/\/[^\s)]+)\?[^\s)]*/g, "$1");
+		out = out.replaceAll(/(https?:\/\/[^\s)]+)\?[^\s)]*/g, "$1");
 		// Normalize line/col numbers.
-		out = out.replace(/:(\d+):(\d+)/g, ":#:#");
-		out = out.replace(/:(\d+)\b/g, ":#");
+		out = out.replaceAll(/:(\d+):(\d+)/g, ":#:#");
+		out = out.replaceAll(/:(\d+)\b/g, ":#");
 		// Normalize hashed asset names (common bundlers).
-		out = out.replace(
+		out = out.replaceAll(
 			/(-|\.)[0-9a-fA-F]{6,}(?=\.(js|mjs|cjs|css|map)\b)/g,
 			"$1:hash"
 		);
@@ -45,7 +45,9 @@ async function sha256Hex(input: string): Promise<string> {
 	const buf = await crypto.subtle.digest("SHA-256", enc.encode(input));
 	const bytes = new Uint8Array(buf);
 	let hex = "";
-	for (const b of bytes) hex += b.toString(16).padStart(2, "0");
+	for (const b of bytes) {
+		hex += b.toString(16).padStart(2, "0");
+	}
 	return hex;
 }
 

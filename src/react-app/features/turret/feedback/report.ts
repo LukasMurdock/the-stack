@@ -4,7 +4,9 @@
 // What a report's area and links may open: http and https only, since the URL
 // comes from the reporter's browser.
 export function webUrl(value: string | null | undefined) {
-	if (!value) return null;
+	if (!value) {
+		return null;
+	}
 	try {
 		const url = new URL(value);
 		return url.protocol === "https:" || url.protocol === "http:"
@@ -16,18 +18,22 @@ export function webUrl(value: string | null | undefined) {
 }
 
 // Sections whose address doesn't read as a name. Add an app's own here.
-const areas: Record<string, string> = { ts_admin: "Admin" };
+const areas = new Map<string, string>([["ts_admin", "Admin"]]);
 
 // The part of the app a report came from: /app/orders/6011… is "Orders".
 export function reportArea(url: string | null | undefined) {
 	const parsed = webUrl(url);
-	if (!parsed) return null;
+	if (!parsed) {
+		return null;
+	}
 	const [first, second] = parsed.pathname.split("/").filter(Boolean);
 	const section = first === "app" ? second : first;
-	if (!section) return "Home";
+	if (!section) {
+		return "Home";
+	}
 	return (
-		areas[section] ??
-		`${section.charAt(0).toUpperCase()}${section.slice(1)}`.replace(
+		areas.get(section) ??
+		`${section.charAt(0).toUpperCase()}${section.slice(1)}`.replaceAll(
 			/[-_]/g,
 			" "
 		)
@@ -53,10 +59,10 @@ export function reportSummary(message: string) {
 			.slice(headline.length)
 			// A "-Name" sign-off says nothing in a preview.
 			.replace(/\n\s*-\s*\S+\s*$/, "")
-			.replace(/\n\s*(?:[-*•]\s+|-(?=\S+\s))/g, " · ")
+			.replaceAll(/\n\s*(?:[-*•]\s+|-(?=\S+\s))/g, " · ")
 			.replace(/^\s*(?:[-*•]\s+|-(?=\S+\s))/, "")
-			.replace(/\s+/g, " ")
-			.replace(/: · /g, ": ")
+			.replaceAll(/\s+/g, " ")
+			.replaceAll(": · ", ": ")
 			.replace(/^[\s:;,.·–—-]+/, "")
 			.trim(),
 	};
@@ -65,7 +71,7 @@ export function reportSummary(message: string) {
 export type MessageBlock =
 	| { kind: "paragraph"; text: string }
 	| { kind: "heading"; text: string }
-	| { kind: "list"; items: string[] };
+	| { kind: "list"; items: Array<string> };
 
 // "- item", and "-item" when it runs on, which isn't a "-Name" sign-off.
 const LIST_ITEM = /^\s*(?:[-*•]\s+|-(?=\S+\s))(.+)$/;
@@ -74,12 +80,13 @@ const LABEL_LINE = /^[^.!?]{1,48}:$/;
 // A long report's own structure, so notes read as written: blank lines part
 // paragraphs, dashes make lists, and a short line ending in a colon heads
 // what follows. Anything else stays the sentence it was.
-export function messageBlocks(message: string): MessageBlock[] {
-	const blocks: MessageBlock[] = [];
-	let paragraph: string[] = [];
+export function messageBlocks(message: string): Array<MessageBlock> {
+	const blocks: Array<MessageBlock> = [];
+	let paragraph: Array<string> = [];
 	const closeParagraph = () => {
-		if (paragraph.length)
+		if (paragraph.length) {
 			blocks.push({ kind: "paragraph", text: paragraph.join("\n") });
+		}
 		paragraph = [];
 	};
 	for (const raw of message.split(/\r?\n/)) {
@@ -92,8 +99,11 @@ export function messageBlocks(message: string): MessageBlock[] {
 		if (item) {
 			closeParagraph();
 			const last = blocks.at(-1);
-			if (last?.kind === "list") last.items.push(item);
-			else blocks.push({ kind: "list", items: [item] });
+			if (last?.kind === "list") {
+				last.items.push(item);
+			} else {
+				blocks.push({ kind: "list", items: [item] });
+			}
 			continue;
 		}
 		if (LABEL_LINE.test(line)) {
@@ -109,18 +119,23 @@ export function messageBlocks(message: string): MessageBlock[] {
 
 // Text and the web addresses in it, for showing the addresses as links.
 export function linkParts(text: string) {
-	const parts: ({ text: string } | { text: string; href: string })[] = [];
+	const parts: Array<{ text: string } | { text: string; href: string }> = [];
 	let end = 0;
 	for (const match of text.matchAll(/https?:\/\/[^\s<>"']+/g)) {
 		const address = match[0].replace(/[.,;:!?)\]]+$/, "");
 		const href = webUrl(address)?.toString();
-		if (!href) continue;
-		if (match.index > end)
+		if (!href) {
+			continue;
+		}
+		if (match.index > end) {
 			parts.push({ text: text.slice(end, match.index) });
+		}
 		parts.push({ text: address, href });
 		end = match.index + address.length;
 	}
-	if (end < text.length) parts.push({ text: text.slice(end) });
+	if (end < text.length) {
+		parts.push({ text: text.slice(end) });
+	}
 	return parts;
 }
 

@@ -1,9 +1,12 @@
 import { z } from "zod";
 import assert from "node:assert/strict";
-import test, { type TestContext } from "node:test";
+import test from "node:test";
+import type { TestContext } from "node:test";
 import { hashPassword } from "better-auth/crypto";
 import { productFixture } from "../helpers/product";
+import { fakeJsonKv } from "../helpers/fake-kv";
 import { testBindings } from "../helpers/worker";
+import type { JsonValue } from "../helpers/json";
 import { createAuth } from "../../src/worker/auth";
 import { api } from "../../src/worker/api";
 import { productErrorSchema } from "../../src/contracts/operation";
@@ -19,18 +22,7 @@ async function settingsFixture(t: TestContext, role = "admin") {
 	const f = productFixture();
 	t.after(() => f.sqlite.close());
 	const origin = "http://localhost:4321";
-	const stored = new Map<string, string>();
-	const writes: string[] = [];
-	const kv = {
-		async get(key: string) {
-			const value = stored.get(key);
-			return value ? JSON.parse(value) : null;
-		},
-		async put(key: string, value: string) {
-			stored.set(key, value);
-			writes.push(key);
-		},
-	};
+	const { binding: turretCfg, stored, writes } = fakeJsonKv();
 	const env = testBindings({
 		CORE_DB: f.binding,
 		APP_URL: origin,
@@ -40,8 +32,7 @@ async function settingsFixture(t: TestContext, role = "admin") {
 		PRODUCT_NAME: "Test",
 		EMAIL_TRANSPORT: "log",
 		AUTH_SIGNUP_MODE: "open",
-		// SAFETY: these routes exercise only JSON get and string put on the fixture KV.
-		TURRET_CFG: kv as KVNamespace,
+		TURRET_CFG: turretCfg,
 	});
 	f.sqlite.prepare("update auth_user set role=? where id='owner'").run(role);
 	const password = "Valid-test-password-123!";
@@ -62,26 +53,26 @@ async function settingsFixture(t: TestContext, role = "admin") {
 	});
 	async function request(
 		path: string,
-		body?: unknown,
+		body?: JsonValue,
 		authenticated = true,
 		method = body === undefined ? "GET" : "PUT"
 	) {
-		return api.request(
-			`${origin}/internal/turret/${path}`,
-			{
-				method,
-				headers: {
-					Origin: origin,
-					...(authenticated
-						? { Authorization: `Bearer ${signedIn.token}` }
-						: {}),
-					"Content-Type": "application/json",
-				},
-				...(body === undefined ? {} : { body: JSON.stringify(body) }),
-			},
-			env,
-			{ waitUntil() {}, passThroughOnException() {}, props: {} }
-		);
+		const headers = new Headers({
+			Origin: origin,
+			"Content-Type": "application/json",
+		});
+		if (authenticated) {
+			headers.set("Authorization", `Bearer ${signedIn.token}`);
+		}
+		const init: RequestInit = { method, headers };
+		if (body !== undefined) {
+			init.body = JSON.stringify(body);
+		}
+		return api.request(`${origin}/internal/turret/${path}`, init, env, {
+			waitUntil() {},
+			passThroughOnException() {},
+			props: {},
+		});
 	}
 	return { request, stored, writes, env, signedIn };
 }
@@ -253,7 +244,9 @@ test("Turret admin authorization matches its documented responses across every r
 	});
 	let checked = 0;
 	for (const [path, item] of Object.entries(doc.paths ?? {})) {
-		if (!path.startsWith("/internal/turret/")) continue;
+		if (!path.startsWith("/internal/turret/")) {
+			continue;
+		}
 		for (const method of [
 			"get",
 			"put",
@@ -262,7 +255,9 @@ test("Turret admin authorization matches its documented responses across every r
 			"delete",
 		] as const) {
 			const operation = item?.[method];
-			if (!operation) continue;
+			if (!operation) {
+				continue;
+			}
 			for (const status of [401, 403]) {
 				const response: (typeof operation.responses)[string] =
 					operation.responses[String(status)];
@@ -279,7 +274,7 @@ test("Turret admin authorization matches its documented responses across every r
 			}
 			const target = path
 				.replace("/internal/turret/", "")
-				.replace(/\{[^}]+\}/g, "test");
+				.replaceAll(/\{[^}]+\}/g, "test");
 			for (const [authenticated, status, error] of [
 				[false, 401, "Unauthorized"],
 				[true, 403, "Forbidden"],

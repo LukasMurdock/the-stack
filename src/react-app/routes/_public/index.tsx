@@ -17,6 +17,10 @@ const Route = createFileRoute("/_public/")({
 	component: HomePage,
 });
 
+function requireTurret(): boolean {
+	return Boolean(getTurretContext());
+}
+
 function HomePage() {
 	const nameQuery = useSuspenseQuery(nameQueryOptions);
 	const [count, setCount] = useState(0);
@@ -25,10 +29,6 @@ function HomePage() {
 		() => Boolean(getTurretContext()),
 		() => false
 	);
-
-	function requireTurret(): boolean {
-		return Boolean(getTurretContext());
-	}
 
 	return (
 		<section className="space-y-4">
@@ -133,7 +133,9 @@ function HomePage() {
 						type="button"
 						disabled={!turretActive}
 						onClick={async () => {
-							if (!requireTurret()) return;
+							if (!requireTurret()) {
+								return;
+							}
 							// Worker throws an exception -> should be attributed to this session.
 							await apiClient.throw.$get();
 						}}
@@ -145,7 +147,9 @@ function HomePage() {
 						type="button"
 						disabled={!turretActive}
 						onClick={async () => {
-							if (!requireTurret()) return;
+							if (!requireTurret()) {
+								return;
+							}
 							// Worker returns 500 -> should be attributed to this session.
 							await apiClient.fail.$get();
 						}}

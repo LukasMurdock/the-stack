@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { createEmailVerificationToken } from "better-auth/api";
 import { createOrganization, roleLabel } from "./organizations";
 
 test("invitation acceptance survives a lost response and grants viewer access", async ({
@@ -71,12 +72,9 @@ test("invited users can register under restricted signup and verify in a new tab
 	const token = new URL(link).hash.slice(1);
 	const context = await browser.newContext();
 	// Invitation onboarding must also work when browser storage is unavailable.
-	await context.addInitScript(() => {
-		Object.defineProperty(window, "sessionStorage", {
-			get() {
-				throw new Error("Storage denied");
-			},
-		});
+	await context.addInitScript({
+		content:
+			'Object.defineProperty(window, "sessionStorage", { get() { throw new Error("Storage denied"); } });',
 	});
 	try {
 		const invited = await context.newPage();
@@ -103,8 +101,6 @@ test("invited users can register under restricted signup and verify in a new tab
 		// email is sent; server verification and redirects still run normally.
 		// The Worker reads this secret from the local Secrets Store
 		// (E2E_STORE_SECRETS in scripts/testing/prepare-e2e.ts).
-		const { createEmailVerificationToken } =
-			await import("better-auth/api");
 		const verificationToken = await createEmailVerificationToken(
 			"browser-test-secret-not-for-real-environments",
 			email

@@ -22,9 +22,9 @@ async function checkRpcContracts() {
 	const invalidChunk: Chunk = { seq: "zero", events: [] };
 	void invalidChunk;
 	// @ts-expect-error Upload authentication is part of the server request contract.
-	session.chunk.$post({ param: { id: "session" }, json: chunk });
+	void session.chunk.$post({ param: { id: "session" }, json: chunk });
 	// @ts-expect-error Internal endpoints are checked against the registered routes.
-	apiClient.internal.turret.nonexistent.$get();
+	void apiClient.internal.turret.nonexistent;
 	const result = await jsonOrThrow(
 		await apiClient.internal.turret["replay-session"][":id"].meta.$get({
 			param: { id: "session" },
@@ -75,6 +75,6 @@ async function checkRpcContracts() {
 	// @ts-expect-error A native Response provides no statically known JSON shape.
 	void unknown.ok;
 	// @ts-expect-error A caller-selected JSON type cannot substitute for response evidence.
-	jsonOrThrow<{ invented: string }>(Response.json({ ok: true }));
+	void jsonOrThrow<{ invented: string }>(Response.json({ ok: true }));
 }
 void checkRpcContracts;

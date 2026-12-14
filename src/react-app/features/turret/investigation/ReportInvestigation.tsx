@@ -40,7 +40,7 @@ export function ReportInvestigation(props: {
 					<div className="space-y-1">
 						<CardTitle>Selected report</CardTitle>
 						<p className="text-xs text-muted-foreground">
-							A user's feedback report linked to this issue.
+							A user&apos;s feedback report linked to this issue.
 						</p>
 					</div>
 				</CardHeader>
@@ -61,18 +61,20 @@ export function ReportInvestigation(props: {
 							["Contact", report.contact],
 							["Page", report.url],
 							["Replay session", report.sessionId],
-						]
-							.filter(([, value]) => value)
-							.map(([label, value]) => (
-								<div key={label} className="contents">
-									<dt className="text-muted-foreground">
-										{label}
-									</dt>
-									<dd className="truncate font-mono select-all">
-										{value}
-									</dd>
-								</div>
-							))}
+						].flatMap(([label, value]) =>
+							value
+								? [
+										<div key={label} className="contents">
+											<dt className="text-muted-foreground">
+												{label}
+											</dt>
+											<dd className="truncate font-mono select-all">
+												{value}
+											</dd>
+										</div>,
+									]
+								: []
+						)}
 					</dl>
 				</CardContent>
 			</Card>
@@ -103,8 +105,8 @@ export function ReportInvestigation(props: {
 			) : (
 				<Card>
 					<CardContent className="text-sm text-muted-foreground">
-						This report's replay session has no playable replay or
-						has expired.
+						This report&apos;s replay session has no playable replay
+						or has expired.
 					</CardContent>
 				</Card>
 			)}

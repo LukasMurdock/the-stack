@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 
 import { authClient } from "../../../auth";
+import { formatAdminDate } from "../../../features/admin/formatAdminDate";
 import { CreateUserDialog } from "../../../features/admin/CreateUserDialog";
 import { EmailDeliveryNotice } from "../../../features/admin/EmailDeliveryNotice";
 import { SignInLinkFeedback } from "../../../features/admin/SignInLinkFeedback";
@@ -44,7 +45,7 @@ type UserRow = {
 };
 
 type ListUsersResponse = {
-	users: UserRow[];
+	users: Array<UserRow>;
 	total?: number;
 	limit?: number;
 	offset?: number;
@@ -53,22 +54,6 @@ type ListUsersResponse = {
 const Route = createFileRoute("/ts_admin/users/")({
 	component: TsAdminUsersPage,
 });
-
-function formatDate(v: unknown): string {
-	if (!v) return "-";
-	try {
-		if (v instanceof Date) return v.toLocaleString();
-		if (typeof v === "number") return new Date(v).toLocaleString();
-		if (typeof v === "string") {
-			const ms = Date.parse(v);
-			if (!Number.isNaN(ms)) return new Date(ms).toLocaleString();
-			return v;
-		}
-		return String(v);
-	} catch {
-		return "-";
-	}
-}
 
 function TsAdminUsersPage() {
 	const navigate = useNavigate();
@@ -98,7 +83,9 @@ function TsAdminUsersPage() {
 			const { data, error } = await authClient.admin.listUsers({
 				query: listInput,
 			});
-			if (error) throw new Error(error.message ?? "Failed to list users");
+			if (error) {
+				throw new Error(error.message ?? "Failed to list users");
+			}
 			return data ?? { users: [] };
 		},
 	});
@@ -112,7 +99,9 @@ function TsAdminUsersPage() {
 				userId: args.userId,
 				role: args.role,
 			});
-			if (error) throw new Error(error.message ?? "Failed to set role");
+			if (error) {
+				throw new Error(error.message ?? "Failed to set role");
+			}
 		},
 		onSuccess: async () => {
 			await queryClient.invalidateQueries({
@@ -127,14 +116,16 @@ function TsAdminUsersPage() {
 				const { error } = await authClient.admin.banUser({
 					userId: args.userId,
 				});
-				if (error)
+				if (error) {
 					throw new Error(error.message ?? "Failed to ban user");
+				}
 			} else {
 				const { error } = await authClient.admin.unbanUser({
 					userId: args.userId,
 				});
-				if (error)
+				if (error) {
 					throw new Error(error.message ?? "Failed to unban user");
+				}
 			}
 		},
 		onSuccess: async () => {
@@ -207,15 +198,22 @@ function TsAdminUsersPage() {
 						<div className="text-sm text-muted-foreground">
 							Loading…
 						</div>
-					) : usersQuery.isError ? (
+					) : null}
+					{!usersQuery.isLoading && usersQuery.isError ? (
 						<div className="text-sm text-destructive">
 							Failed to load users.
 						</div>
-					) : rows.length === 0 ? (
+					) : null}
+					{!usersQuery.isLoading &&
+					!usersQuery.isError &&
+					rows.length === 0 ? (
 						<div className="text-sm text-muted-foreground">
 							No users found.
 						</div>
-					) : (
+					) : null}
+					{!usersQuery.isLoading &&
+					!usersQuery.isError &&
+					rows.length > 0 ? (
 						<Table>
 							<TableHeader>
 								<TableRow>
@@ -293,7 +291,7 @@ function TsAdminUsersPage() {
 												) : null}
 											</TableCell>
 											<TableCell className="whitespace-nowrap text-sm text-muted-foreground">
-												{formatDate(u.createdAt)}
+												{formatAdminDate(u.createdAt)}
 											</TableCell>
 											<TableCell
 												className="text-right"
@@ -369,13 +367,16 @@ function TsAdminUsersPage() {
 																		.isPending
 																}
 																onClick={() => {
-																	if (u.email)
+																	if (
+																		u.email
+																	) {
 																		signInLink.request(
 																			{
 																				userId: u.id,
 																				email: u.email,
 																			}
 																		);
+																	}
 																}}
 															>
 																{
@@ -391,12 +392,12 @@ function TsAdminUsersPage() {
 								})}
 							</TableBody>
 						</Table>
-					)}
+					) : null}
 
 					{usersQuery.data ? (
 						<div className="mt-4 flex flex-wrap items-center justify-between gap-3">
 							<div className="text-sm text-muted-foreground">
-								{typeof total === "number" ? (
+								{total !== undefined ? (
 									<>Total: {total.toLocaleString()}</>
 								) : (
 									<>Offset: {offset.toLocaleString()}</>

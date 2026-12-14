@@ -26,12 +26,15 @@ export function assessRecovery(before: RecoveryCounts, after: RecoveryCounts) {
 	const expectedAffected =
 		rateBefore === null ? null : rateBefore * after.sessions;
 	let verdict: RecoveryVerdict;
-	if (after.affected > 0) verdict = "recurring";
-	else if (expectedAffected === null || before.affected === 0)
+	if (after.affected > 0) {
+		verdict = "recurring";
+	} else if (expectedAffected === null || before.affected === 0) {
 		verdict = "no_baseline";
-	else if (expectedAffected < RECOVERY_MIN_EXPECTED_AFFECTED)
+	} else if (expectedAffected < RECOVERY_MIN_EXPECTED_AFFECTED) {
 		verdict = "insufficient_traffic";
-	else verdict = "likely_fixed";
+	} else {
+		verdict = "likely_fixed";
+	}
 	return {
 		verdict,
 		expectedAffected,
@@ -62,7 +65,9 @@ export async function readRecovery(
 		FROM turret_issue_state
 		WHERE fingerprint = ${fingerprint} AND status = 'resolved'
 	`);
-	if (state?.resolvedAt == null) return null;
+	if (state?.resolvedAt === null || state?.resolvedAt === undefined) {
+		return null;
+	}
 	const { resolvedAt, resolvedInVersionId } = state;
 	const beforeFrom = resolvedAt - RECOVERY_BASELINE_MS;
 	// A session counts as affected when it has an occurrence or linked

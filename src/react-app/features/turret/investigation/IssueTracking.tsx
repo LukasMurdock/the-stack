@@ -1,6 +1,8 @@
+import { z } from "zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ExternalLink } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
+import type { FormEvent } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -27,9 +29,11 @@ import {
 	turretIssueActivityQueryOptions,
 	turretIssueRecoveryQueryOptions,
 	turretIssueTrackingMutation,
-	type TurretAssignee,
-	type TurretIssueActivity,
-	type TurretIssueRecovery,
+} from "../queries";
+import type {
+	TurretAssignee,
+	TurretIssueActivity,
+	TurretIssueRecovery,
 } from "../queries";
 
 const UNASSIGNED = "unassigned";
@@ -124,7 +128,9 @@ export function IssueLinks(props: {
 	function add(event: FormEvent) {
 		event.preventDefault();
 		const trimmed = url.trim();
-		if (!trimmed) return;
+		if (!trimmed) {
+			return;
+		}
 		mutation.mutate(
 			{ action: "addLink", url: trimmed },
 			{ onSuccess: () => setUrl("") }
@@ -233,7 +239,9 @@ function recoveryMessage(recovery: TurretIssueRecovery) {
 export function IssueRecovery(props: { fingerprint: string }) {
 	const query = useQuery(turretIssueRecoveryQueryOptions(props.fingerprint));
 	const recovery = query.data?.recovery;
-	if (!recovery) return null;
+	if (!recovery) {
+		return null;
+	}
 	return (
 		<div
 			className={
@@ -269,8 +277,9 @@ function describeActivity(
 			return null;
 		case "status": {
 			const status = turretIssueStatusSchema.safeParse(detail.status);
-			if (detail.resolveIn === "next_deployment")
+			if (detail.resolveIn === "next_deployment") {
 				return "marked it Resolved in next deployment";
+			}
 			return `marked it ${status.success ? issueStatusLabels[status.data] : String(detail.status)}`;
 		}
 		case "priority": {
@@ -279,15 +288,61 @@ function describeActivity(
 			);
 			return `set priority to ${priority.success ? issuePriorityLabels[priority.data] : String(detail.priority)}`;
 		}
-		case "assignee":
-			return typeof detail.assigneeId === "string"
-				? `assigned it to ${nameOf(detail.assigneeId)}`
+		case "assignee": {
+			const parsedAssignee = z.string().safeParse(detail.assigneeId);
+			return parsedAssignee.success
+				? `assigned it to ${nameOf(parsedAssignee.data)}`
 				: "unassigned it";
+		}
 		case "link_added":
 			return `linked ${describeIssueLink(String(detail.url)).label}`;
 		case "link_removed":
 			return `removed ${describeIssueLink(String(detail.url)).label}`;
 	}
+}
+
+function ActivityFeed(props: {
+	isError: boolean;
+	activity: Array<TurretIssueActivity>;
+	nameOf: (userId: string) => string;
+}) {
+	if (props.isError) {
+		return (
+			<div className="text-sm text-destructive">
+				Failed to load activity.
+			</div>
+		);
+	}
+	if (props.activity.length === 0) {
+		return (
+			<div className="text-sm text-muted-foreground">
+				No notes or changes yet.
+			</div>
+		);
+	}
+	return (
+		<ol className="space-y-3">
+			{props.activity.map((entry) => {
+				const description = describeActivity(entry, props.nameOf);
+				return (
+					<li key={entry.id} className="text-sm">
+						<div className="text-xs text-muted-foreground">
+							<span className="font-medium text-foreground">
+								{props.nameOf(entry.actorId)}
+							</span>{" "}
+							{description ?? "added a note"} ·{" "}
+							{new Date(entry.createdAt).toLocaleString()}
+						</div>
+						{entry.kind === "note" ? (
+							<p className="mt-1 rounded-md bg-muted p-3 break-words whitespace-pre-wrap">
+								{String(entry.detail.body)}
+							</p>
+						) : null}
+					</li>
+				);
+			})}
+		</ol>
+	);
 }
 
 export function IssueActivity(props: { fingerprint: string }) {
@@ -303,7 +358,9 @@ export function IssueActivity(props: { fingerprint: string }) {
 
 	function addNote(event: FormEvent) {
 		event.preventDefault();
-		if (!note.trim()) return;
+		if (!note.trim()) {
+			return;
+		}
 		mutation.mutate(
 			{ action: "note", body: note },
 			{ onSuccess: () => setNote("") }
@@ -339,39 +396,11 @@ export function IssueActivity(props: { fingerprint: string }) {
 						) : null}
 					</div>
 				</form>
-				{activityQuery.isError ? (
-					<div className="text-sm text-destructive">
-						Failed to load activity.
-					</div>
-				) : activity.length === 0 ? (
-					<div className="text-sm text-muted-foreground">
-						No notes or changes yet.
-					</div>
-				) : (
-					<ol className="space-y-3">
-						{activity.map((entry) => {
-							const description = describeActivity(entry, nameOf);
-							return (
-								<li key={entry.id} className="text-sm">
-									<div className="text-xs text-muted-foreground">
-										<span className="font-medium text-foreground">
-											{nameOf(entry.actorId)}
-										</span>{" "}
-										{description ?? "added a note"} ·{" "}
-										{new Date(
-											entry.createdAt
-										).toLocaleString()}
-									</div>
-									{entry.kind === "note" ? (
-										<p className="mt-1 rounded-md bg-muted p-3 break-words whitespace-pre-wrap">
-											{String(entry.detail.body)}
-										</p>
-									) : null}
-								</li>
-							);
-						})}
-					</ol>
-				)}
+				<ActivityFeed
+					isError={activityQuery.isError}
+					activity={activity}
+					nameOf={nameOf}
+				/>
 			</CardContent>
 		</Card>
 	);

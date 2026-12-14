@@ -1,7 +1,12 @@
 import { isRecord } from "@/lib/isRecord";
 import { cssProperties } from "@/lib/cssProperties";
-import * as React from "react";
-import * as RechartsPrimitive from "recharts";
+import type { ComponentProps, ComponentType, ReactNode } from "react";
+import { createContext, useContext, useId, useMemo } from "react";
+import {
+	Legend as RechartsLegend,
+	ResponsiveContainer,
+	Tooltip as RechartsTooltip,
+} from "recharts";
 
 import { cn } from "@/lib/utils";
 
@@ -10,8 +15,8 @@ const THEMES = { light: "", dark: ".dark" } as const;
 
 export type ChartConfig = {
 	[k in string]: {
-		label?: React.ReactNode;
-		icon?: React.ComponentType;
+		label?: ReactNode;
+		icon?: ComponentType;
 	} & (
 		| { color?: string; theme?: never }
 		| { color?: never; theme: Record<keyof typeof THEMES, string> }
@@ -22,10 +27,10 @@ type ChartContextProps = {
 	config: ChartConfig;
 };
 
-const ChartContext = React.createContext<ChartContextProps | null>(null);
+const ChartContext = createContext<ChartContextProps | null>(null);
 
 function useChart() {
-	const context = React.useContext(ChartContext);
+	const context = useContext(ChartContext);
 
 	if (!context) {
 		throw new Error("useChart must be used within a <ChartContainer />");
@@ -40,14 +45,12 @@ function ChartContainer({
 	children,
 	config,
 	...props
-}: React.ComponentProps<"div"> & {
+}: ComponentProps<"div"> & {
 	config: ChartConfig;
-	children: React.ComponentProps<
-		typeof RechartsPrimitive.ResponsiveContainer
-	>["children"];
+	children: ComponentProps<typeof ResponsiveContainer>["children"];
 }) {
-	const uniqueId = React.useId();
-	const chartId = `chart-${id || uniqueId.replace(/:/g, "")}`;
+	const uniqueId = useId();
+	const chartId = `chart-${id || uniqueId.replaceAll(":", "")}`;
 
 	return (
 		<ChartContext.Provider value={{ config }}>
@@ -61,9 +64,7 @@ function ChartContainer({
 				{...props}
 			>
 				<ChartStyle id={chartId} config={config} />
-				<RechartsPrimitive.ResponsiveContainer>
-					{children}
-				</RechartsPrimitive.ResponsiveContainer>
+				<ResponsiveContainer>{children}</ResponsiveContainer>
 			</div>
 		</ChartContext.Provider>
 	);
@@ -102,7 +103,7 @@ ${colorConfig
 	);
 };
 
-const ChartTooltip = RechartsPrimitive.Tooltip;
+const ChartTooltip = RechartsTooltip;
 
 type ChartTooltipPayloadItem = {
 	type?: string;
@@ -110,8 +111,59 @@ type ChartTooltipPayloadItem = {
 	name?: string;
 	color?: string;
 	value?: number | string;
-	payload?: Record<string, unknown> & { fill?: string };
+	payload?: unknown;
 };
+
+function isString(value: unknown): value is string {
+	return Object.prototype.toString.call(value) === "[object String]";
+}
+
+function itemPayloadFill(
+	payload: ChartTooltipPayloadItem["payload"]
+): string | undefined {
+	return isRecord(payload) && isString(payload.fill)
+		? payload.fill
+		: undefined;
+}
+
+function ChartTooltipIndicator({
+	icon: Icon,
+	hideIndicator,
+	indicator,
+	nestLabel,
+	indicatorColor,
+}: {
+	icon?: ComponentType;
+	hideIndicator: boolean;
+	indicator: "line" | "dot" | "dashed";
+	nestLabel: boolean;
+	indicatorColor?: string;
+}) {
+	if (Icon) {
+		return <Icon />;
+	}
+	if (hideIndicator) {
+		return null;
+	}
+	return (
+		<div
+			className={cn(
+				"shrink-0 rounded-[2px] border-(--color-border) bg-(--color-bg)",
+				{
+					"h-2.5 w-2.5": indicator === "dot",
+					"w-1": indicator === "line",
+					"w-0 border-[1.5px] border-dashed bg-transparent":
+						indicator === "dashed",
+					"my-0.5": nestLabel && indicator === "dashed",
+				}
+			)}
+			style={cssProperties({
+				"--color-bg": indicatorColor,
+				"--color-border": indicatorColor,
+			})}
+		/>
+	);
+}
 
 function ChartTooltipContent({
 	active,
@@ -127,21 +179,21 @@ function ChartTooltipContent({
 	color,
 	nameKey,
 	labelKey,
-}: React.ComponentProps<"div"> & {
+}: ComponentProps<"div"> & {
 	active?: boolean;
-	payload?: ChartTooltipPayloadItem[];
-	label?: React.ReactNode;
+	payload?: Array<ChartTooltipPayloadItem>;
+	label?: ReactNode;
 	labelFormatter?: (
-		value: React.ReactNode,
-		payload: ChartTooltipPayloadItem[]
-	) => React.ReactNode;
+		value: ReactNode,
+		payload: Array<ChartTooltipPayloadItem>
+	) => ReactNode;
 	formatter?: (
 		value: number | string,
 		name: string,
 		item: ChartTooltipPayloadItem,
 		index: number,
-		itemPayload: unknown
-	) => React.ReactNode;
+		itemPayload: ChartTooltipPayloadItem["payload"]
+	) => ReactNode;
 	color?: string;
 	labelClassName?: string;
 	hideLabel?: boolean;
@@ -152,7 +204,7 @@ function ChartTooltipContent({
 }) {
 	const { config } = useChart();
 
-	const tooltipLabel = React.useMemo(() => {
+	const tooltipLabel = useMemo(() => {
 		if (hideLabel || !payload?.length) {
 			return null;
 		}
@@ -161,7 +213,7 @@ function ChartTooltipContent({
 		const key = `${labelKey || item?.dataKey || item?.name || "value"}`;
 		const itemConfig = getPayloadConfigFromPayload(config, item, key);
 		const value =
-			!labelKey && typeof label === "string"
+			!labelKey && isString(label)
 				? config[label]?.label || label
 				: itemConfig?.label;
 
@@ -213,7 +265,9 @@ function ChartTooltipContent({
 							key
 						);
 						const indicatorColor =
-							color || item.payload?.fill || item.color;
+							color ||
+							itemPayloadFill(item.payload) ||
+							item.color;
 
 						return (
 							<div
@@ -224,7 +278,7 @@ function ChartTooltipContent({
 								)}
 							>
 								{formatter &&
-								item?.value !== undefined &&
+								item.value !== undefined &&
 								item.name ? (
 									formatter(
 										item.value,
@@ -235,38 +289,13 @@ function ChartTooltipContent({
 									)
 								) : (
 									<>
-										{itemConfig?.icon ? (
-											<itemConfig.icon />
-										) : (
-											!hideIndicator && (
-												<div
-													className={cn(
-														"shrink-0 rounded-[2px] border-(--color-border) bg-(--color-bg)",
-														{
-															"h-2.5 w-2.5":
-																indicator ===
-																"dot",
-															"w-1":
-																indicator ===
-																"line",
-															"w-0 border-[1.5px] border-dashed bg-transparent":
-																indicator ===
-																"dashed",
-															"my-0.5":
-																nestLabel &&
-																indicator ===
-																	"dashed",
-														}
-													)}
-													style={cssProperties({
-														"--color-bg":
-															indicatorColor,
-														"--color-border":
-															indicatorColor,
-													})}
-												/>
-											)
-										)}
+										<ChartTooltipIndicator
+											icon={itemConfig?.icon}
+											hideIndicator={hideIndicator}
+											indicator={indicator}
+											nestLabel={nestLabel}
+											indicatorColor={indicatorColor}
+										/>
 										<div
 											className={cn(
 												"flex flex-1 justify-between leading-none",
@@ -300,7 +329,7 @@ function ChartTooltipContent({
 	);
 }
 
-const ChartLegend = RechartsPrimitive.Legend;
+const ChartLegend = RechartsLegend;
 
 type ChartLegendPayloadItem = {
 	type?: string;
@@ -315,8 +344,8 @@ function ChartLegendContent({
 	payload,
 	verticalAlign = "bottom",
 	nameKey,
-}: React.ComponentProps<"div"> & {
-	payload?: ChartLegendPayloadItem[];
+}: ComponentProps<"div"> & {
+	payload?: Array<ChartLegendPayloadItem>;
 	verticalAlign?: "top" | "bottom";
 	hideIcon?: boolean;
 	nameKey?: string;
@@ -372,7 +401,7 @@ function ChartLegendContent({
 
 function getPayloadConfigFromPayload(
 	config: ChartConfig,
-	payload: unknown,
+	payload: ChartTooltipPayloadItem | ChartLegendPayloadItem | undefined,
 	key: string
 ) {
 	if (!isRecord(payload)) {
@@ -384,16 +413,16 @@ function getPayloadConfigFromPayload(
 			? payload.payload
 			: undefined;
 
-	let configLabelKey: string = key;
+	const direct = Object.entries(payload).find(
+		([entryKey]) => entryKey === key
+	)?.[1];
+	const nested = payloadPayload?.[key];
 
-	if (key in payload && typeof payload[key] === "string") {
-		configLabelKey = payload[key];
-	} else if (
-		payloadPayload &&
-		key in payloadPayload &&
-		typeof payloadPayload[key] === "string"
-	) {
-		configLabelKey = payloadPayload[key];
+	let configLabelKey: string = key;
+	if (isString(direct)) {
+		configLabelKey = direct;
+	} else if (isString(nested)) {
+		configLabelKey = nested;
 	}
 
 	return configLabelKey in config ? config[configLabelKey] : config[key];

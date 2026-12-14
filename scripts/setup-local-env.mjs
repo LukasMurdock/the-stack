@@ -5,10 +5,11 @@ import dotenv from "dotenv";
 const filename = ".env";
 // Preserve existing checkouts when moving from Wrangler's local secrets file.
 if (existsSync(".dev.vars")) {
-	if (existsSync(filename))
+	if (existsSync(filename)) {
 		throw new Error(
 			"Both .dev.vars and .env exist. Merge them into .env before setup."
 		);
+	}
 	renameSync(".dev.vars", filename);
 	process.stdout.write("Moved existing local configuration to .env.\n");
 }
@@ -26,7 +27,7 @@ if (usable(configured)) {
 	const secretLine =
 		/^[\t ]*(?:export[\t ]+)?BETTER_AUTH_SECRET[\t ]*=[\t ]*(?:"(?:\\.|[^"])*"|'[^']*'|`[^`]*`|[^#\r\n]*)/gm;
 	const updated = secretLine.test(source)
-		? source.replace(
+		? source.replaceAll(
 				secretLine,
 				(match, offset) =>
 					assignment +

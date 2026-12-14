@@ -102,7 +102,7 @@ test("concurrent increments do not lose counts or extend the window, and expired
 			readSqlRow(sqlite, "SELECT expires_at FROM auth_storage").expires_at
 		) > expiry
 	);
-	for (const ttl of [0, -1, 1.5, Infinity, NaN]) {
+	for (const ttl of [0, -1, 1.5, Infinity, Number.NaN]) {
 		await assert.rejects(
 			async () => storage.increment("invalid", ttl),
 			/positive integer/
@@ -122,9 +122,15 @@ test("Better Auth 1.7 signs up, reads sessions, and revokes them using D1", asyn
 		globalThis,
 		"fetch",
 		(input: Parameters<typeof fetch>[0], init?: RequestInit) => {
-			const url = input instanceof Request ? input.url : String(input);
-			if (new URL(url).hostname === "api.pwnedpasswords.com")
+			const parsedRequest = z
+				.object({ url: z.string() })
+				.safeParse(input);
+			const url = parsedRequest.success
+				? parsedRequest.data.url
+				: String(input);
+			if (new URL(url).hostname === "api.pwnedpasswords.com") {
 				return Promise.resolve(new Response(""));
+			}
 			return originalFetch(input, init);
 		}
 	);

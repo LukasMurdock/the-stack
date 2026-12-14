@@ -24,7 +24,9 @@ function AcceptInvitation({
 	// Arriving with an invitation starts an attempt to accept it.
 	const outcome = useWorkflowOutcome("invitation.accept");
 	useEffect(() => {
-		if (token) outcome.start();
+		if (token) {
+			outcome.start();
+		}
 	}, [outcome, token]);
 	const verify = useMutation({
 		mutationFn: async () => {
@@ -33,10 +35,11 @@ function AcceptInvitation({
 				// Email links may open in another tab, without this tab's storage.
 				callbackURL: invitationLink(window.location.origin, token),
 			});
-			if (result.error)
+			if (result.error) {
 				throw new Error(
 					result.error.message ?? "Could not send verification email."
 				);
+			}
 		},
 	});
 	return (
@@ -114,14 +117,19 @@ function AcceptInvitation({
 
 export function InvitationPage({ token }: { token: string }) {
 	const session = authClient.useSession();
-	if (session.isPending) return <p>Checking session…</p>;
-	if (!session.data?.user)
+	if (session.isPending) {
+		return <p>Checking session…</p>;
+	}
+	if (!session.data?.user) {
 		return (
 			<InvitationRegistration
 				token={token}
-				onRegistered={() => session.refetch()}
+				onRegistered={async () => {
+					await session.refetch();
+				}}
 			/>
 		);
+	}
 	return (
 		<AcceptInvitation
 			key={session.data.user.id}

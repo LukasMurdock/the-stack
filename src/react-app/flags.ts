@@ -1,11 +1,7 @@
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import { apiClient, jsonOrThrow } from "./api";
-import {
-	flagDefault,
-	flagsClientSchema,
-	type ClientFlagKey,
-	type FlagValueOf,
-} from "../contracts/feature-flags";
+import { flagDefault, flagsClientSchema } from "../contracts/feature-flags";
+import type { ClientFlagKey, FlagValueOf } from "../contracts/feature-flags";
 
 // Flags are evaluated by the Worker (GET /api/flags); the browser only reads
 // the result. Values change on Flagship without a deploy, so they are
@@ -48,7 +44,9 @@ export function useFlag<Key extends ClientFlagKey>(
 	scope: FlagScope
 ): FlagValueOf<Key> {
 	const query = useQuery(flagsQuery(scope));
-	if (query.status !== "success") return flagDefault(key);
+	if (query.status !== "success") {
+		return flagDefault(key);
+	}
 	const flags: { readonly [K in ClientFlagKey]: FlagValueOf<K> } =
 		query.data.flags;
 	return flags[key];

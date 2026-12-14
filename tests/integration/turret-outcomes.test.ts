@@ -6,6 +6,7 @@ import { migratedSqlite } from "../helpers/migrations";
 import { productFixture } from "../helpers/product";
 import { readSqlRow } from "../helpers/sqlite-d1";
 import { testBindings } from "../helpers/worker";
+import type { JsonValue } from "../helpers/json";
 import { api } from "../../src/worker/api";
 import { createAuth } from "../../src/worker/auth";
 import { signUploadToken } from "../../src/worker/api/routes/_shared/turret-upload-token";
@@ -13,15 +14,22 @@ import { makeTurretDb } from "../../src/bindings/d1/turret/db";
 import { recordOutcomeEvent } from "../../src/worker/turret/outcomes";
 import {
 	TURRET_OUTCOME_IDLE_MS,
-	type TurretWorkflow,
 	turretWorkflowSchema,
 } from "../../src/contracts/turret-outcomes";
+import type { TurretWorkflow } from "../../src/contracts/turret-outcomes";
 
-// A second workflow that no product feature owns, so the mismatch checks hold
-// whichever workflows the contract lists.
-// SAFETY: HTTP parsing rejects this value; recordOutcomeEvent below only
-// compares it with stored workflow strings, which is what these checks need.
-const OTHER_WORKFLOW = "other.workflow" as TurretWorkflow;
+function idleSummary(workflow: TurretWorkflow) {
+	return {
+		workflow,
+		attempts: 0,
+		succeeded: 0,
+		succeededAfterFailure: 0,
+		failed: 0,
+		abandoned: 0,
+		inProgress: 0,
+		reasons: [],
+	};
+}
 
 test("workflow outcomes record attempts once and summarize them by status", async (t) => {
 	const f = productFixture(migratedSqlite("core", "turret"));
@@ -69,25 +77,32 @@ test("workflow outcomes record attempts once and summarize them by status", asyn
 			f.sqlite,
 			`SELECT started_at, succeeded_at, failures, last_failure_reason FROM turret_outcome_attempts WHERE id = '${id}'`
 		);
+	const post = (body: JsonValue) =>
+		api.request(
+			`${origin}/turret/replay-session/session/outcome`,
+			{
+				method: "POST",
+				body: JSON.stringify(body),
+				headers: {
+					Origin: origin,
+					"Content-Type": "application/json",
+					Authorization: `Bearer ${uploadToken}`,
+				},
+			},
+			env,
+			ctx
+		);
+	const admin = (path: string) =>
+		api.request(
+			`${origin}/internal/turret/${path}`,
+			{ headers: { Authorization: `Bearer ${signedIn.token}` } },
+			env,
+			ctx
+		);
 
 	await t.test(
 		"ingestion validates workflow events before storage",
 		async () => {
-			const post = (body: unknown) =>
-				api.request(
-					`${origin}/turret/replay-session/session/outcome`,
-					{
-						method: "POST",
-						body: JSON.stringify(body),
-						headers: {
-							Origin: origin,
-							"Content-Type": "application/json",
-							Authorization: `Bearer ${uploadToken}`,
-						},
-					},
-					env,
-					ctx
-				);
 			const attemptId = crypto.randomUUID();
 			const valid = {
 				attemptId,
@@ -101,8 +116,9 @@ test("workflow outcomes record attempts once and summarize them by status", asyn
 				{ ...valid, attemptId: "not-a-uuid" },
 				// Reasons are codes, never user content.
 				{ ...valid, event: "failed", reason: "Name is taken by Alice" },
-			])
+			]) {
 				assert.equal((await post(invalid)).status, 400);
+			}
 			assert.equal(
 				readSqlRow(
 					f.sqlite,
@@ -166,33 +182,40 @@ test("workflow outcomes record attempts once and summarize them by status", asyn
 				failures: 2,
 				last_failure_reason: "network",
 			});
-			// Another session or workflow can't alter the attempt.
-			const other = crypto.randomUUID();
+			// Another session or workflow can't alter an existing attempt.
+			const otherSessionAttempt = crypto.randomUUID();
 			await recordOutcomeEvent(db, "session", {
-				attemptId: other,
-				workflow: OTHER_WORKFLOW,
+				attemptId: otherSessionAttempt,
+				workflow: "invitation.accept",
 				event: "started",
 				ts: 100,
 			});
 			assert.equal(
 				await recordOutcomeEvent(db, "other", {
-					attemptId: other,
-					workflow: OTHER_WORKFLOW,
-					event: "succeeded",
-					ts: 200,
-				}),
-				false
-			);
-			assert.equal(
-				await recordOutcomeEvent(db, "session", {
-					attemptId: other,
+					attemptId: otherSessionAttempt,
 					workflow: "invitation.accept",
 					event: "succeeded",
 					ts: 200,
 				}),
 				false
 			);
-			assert.equal(attempt(other).succeeded_at, null);
+			assert.equal(attempt(otherSessionAttempt).succeeded_at, null);
+			const otherWorkflowAttempt = crypto.randomUUID();
+			f.sqlite
+				.prepare(
+					"INSERT INTO turret_outcome_attempts (id, workflow, session_id, user_id, started_at, last_event_at, expires_at, created_at) VALUES (?, 'other.workflow', 'session', 'user', 100, 100, ?, 0)"
+				)
+				.run(otherWorkflowAttempt, now + 60_000);
+			assert.equal(
+				await recordOutcomeEvent(db, "session", {
+					attemptId: otherWorkflowAttempt,
+					workflow: "invitation.accept",
+					event: "succeeded",
+					ts: 200,
+				}),
+				false
+			);
+			assert.equal(attempt(otherWorkflowAttempt).succeeded_at, null);
 			assert.equal(
 				await recordOutcomeEvent(db, "missing", {
 					attemptId: crypto.randomUUID(),
@@ -253,7 +276,7 @@ test("workflow outcomes record attempts once and summarize them by status", asyn
 				succeeded,
 				failures,
 				reason,
-			] of rows)
+			] of rows) {
 				insert.run(
 					id,
 					sessionId,
@@ -264,13 +287,7 @@ test("workflow outcomes record attempts once and summarize them by status", asyn
 					reason,
 					now + 60_000
 				);
-			const admin = (path: string) =>
-				api.request(
-					`${origin}/internal/turret/${path}`,
-					{ headers: { Authorization: `Bearer ${signedIn.token}` } },
-					env,
-					ctx
-				);
+			}
 			const window = `from=${now - TURRET_OUTCOME_IDLE_MS * 2}&to=${now + 1}`;
 			const summary = z
 				.object({
@@ -307,20 +324,12 @@ test("workflow outcomes record attempts once and summarize them by status", asyn
 					{ reason: "network", attempts: 2 },
 				],
 			};
-			const idleSummary = (workflow: TurretWorkflow) => ({
-				workflow,
-				attempts: 0,
-				succeeded: 0,
-				succeededAfterFailure: 0,
-				failed: 0,
-				abandoned: 0,
-				inProgress: 0,
-				reasons: [],
-			});
 			assert.deepEqual(
 				summary.workflows,
 				turretWorkflowSchema.options.map((workflow) => {
-					if (workflow === "invitation.accept") return recorded;
+					if (workflow === "invitation.accept") {
+						return recorded;
+					}
 					return idleSummary(workflow);
 				})
 			);

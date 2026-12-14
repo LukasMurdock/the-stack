@@ -15,20 +15,30 @@ function formatCount(n: number): string {
 }
 
 function formatRate(part: number, total: number): string {
-	if (!(total > 0)) return "-";
+	if (!(total > 0)) {
+		return "-";
+	}
 	const pct = (part / total) * 100;
-	if (pct > 0 && pct < 0.1) return "<0.1%";
+	if (pct > 0 && pct < 0.1) {
+		return "<0.1%";
+	}
 	return `${pct.toFixed(1)}%`;
 }
 
 function formatDuration(ms: number | null): string {
-	if (ms == null || !Number.isFinite(ms)) return "-";
-	if (ms >= 1000) return `${(ms / 1000).toFixed(2)} s`;
+	if (ms === null || !Number.isFinite(ms)) {
+		return "-";
+	}
+	if (ms >= 1000) {
+		return `${(ms / 1000).toFixed(2)} s`;
+	}
 	return `${Math.round(ms)} ms`;
 }
 
 function abbreviateVersion(version: string): string {
-	if (!version) return "unknown";
+	if (!version) {
+		return "unknown";
+	}
 	return version.length > 8 ? version.slice(0, 8) : version;
 }
 

@@ -9,16 +9,21 @@ export type OverflowItem =
 
 // Separators only between actions: none leading, trailing or doubled, so a
 // caller can build the list from conditional parts.
-export function visibleItems(items: readonly OverflowItem[]): OverflowItem[] {
-	const shown: OverflowItem[] = [];
+export function visibleItems(
+	items: ReadonlyArray<OverflowItem>
+): Array<OverflowItem> {
+	const shown: Array<OverflowItem> = [];
 	for (const item of items) {
 		if (
 			item === "separator" &&
 			(shown.at(-1) ?? "separator") === "separator"
-		)
+		) {
 			continue;
+		}
 		shown.push(item);
 	}
-	if (shown.at(-1) === "separator") shown.pop();
+	if (shown.at(-1) === "separator") {
+		shown.pop();
+	}
 	return shown;
 }

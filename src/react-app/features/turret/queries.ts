@@ -1,78 +1,38 @@
-import type { InferRequestType, InferResponseType } from "hono/client";
-import {
-	mutationOptions,
-	queryOptions,
-	type QueryClient,
-} from "@tanstack/react-query";
+import type { InferRequestType } from "hono/client";
+import { mutationOptions, queryOptions } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import { apiClient, jsonOrThrow } from "../../api";
+import {
+	turretFeedbackIssueMutation,
+	turretFeedbackQueryOptions,
+	turretFeedbackStatusMutation,
+	turretKeys,
+	turretReplaySessionFeedbackQueryOptions,
+} from "./feedbackQueries";
+import type { TurretReplaySessionsQuery } from "./queryTypes";
+
+export type {
+	TurretAssignee,
+	TurretComplianceUpdate,
+	TurretFeedbackItem,
+	TurretFeedbackKind,
+	TurretFeedbackStatus,
+	TurretIssueActivity,
+	TurretIssueOccurrence,
+	TurretIssueRecovery,
+	TurretIssueReport,
+	TurretIssueStatus,
+	TurretReplaySessionError,
+	TurretReplaySessionFeedback,
+	TurretReplaySessionsQuery,
+	TurretRequestBreadcrumb,
+	TurretRequestSpan,
+	TurretSummary,
+} from "./queryTypes";
 
 const turret = apiClient.internal.turret;
 const replaySession = turret["replay-session"][":id"];
 const issue = turret.issue[":fingerprint"];
-
-export type TurretReplaySessionsQuery = InferRequestType<
-	(typeof turret)["replay-sessions"]["$get"]
->["query"];
-export type TurretSummary = InferResponseType<typeof turret.summary.$get, 200>;
-export type TurretComplianceUpdate = InferRequestType<
-	typeof turret.compliance.$put
->["json"];
-export type TurretIssueStatus = NonNullable<
-	InferRequestType<typeof issue.$patch>["json"]["status"]
->;
-export type TurretFeedbackStatus = InferRequestType<
-	(typeof turret.feedback)[":id"]["$patch"]
->["json"]["status"];
-export type TurretFeedbackKind = InferResponseType<
-	typeof turret.feedback.$get,
-	200
->["feedback"][number]["kind"];
-export type TurretRequestBreadcrumb = InferResponseType<
-	typeof replaySession.breadcrumbs.$get,
-	200
->["breadcrumbs"][number];
-export type TurretIssueOccurrence = InferResponseType<
-	(typeof issue.event)[":errorId"]["$get"],
-	200
->;
-export type TurretReplaySessionError = InferResponseType<
-	typeof replaySession.errors.$get,
-	200
->["errors"][number];
-export type TurretFeedbackItem = InferResponseType<
-	typeof turret.feedback.$get,
-	200
->["feedback"][number];
-export type TurretReplaySessionFeedback = InferResponseType<
-	typeof replaySession.feedback.$get,
-	200
->["feedback"][number];
-export type TurretIssueReport = InferResponseType<
-	typeof issue.reports.$get,
-	200
->["reports"][number];
-export type TurretIssueActivity = InferResponseType<
-	typeof issue.activity.$get,
-	200
->["activity"][number];
-export type TurretIssueRecovery = NonNullable<
-	InferResponseType<typeof issue.recovery.$get, 200>["recovery"]
->;
-export type TurretAssignee = InferResponseType<
-	typeof turret.assignees.$get,
-	200
->["assignees"][number];
-export type TurretRequestSpan = InferResponseType<
-	typeof replaySession.spans.$get,
-	200
->["spansByBreadcrumbId"][string][number];
-
-const turretKeys = {
-	issues: ["turret", "issues"] as const,
-	issue: (fingerprint: string) => ["turret", "issue", fingerprint] as const,
-	feedback: ["turret", "feedback"] as const,
-	sessions: ["turret", "session"] as const,
-};
 
 const turretHealthQueryOptions = queryOptions({
 	queryKey: ["turret", "health"],
@@ -472,111 +432,6 @@ async function fetchInvestigationExport(
 			query: focus,
 		})
 	);
-}
-
-const turretFeedbackQueryOptions = (
-	input: InferRequestType<typeof turret.feedback.$get>["query"]
-) =>
-	queryOptions({
-		queryKey: [...turretKeys.feedback, input],
-		queryFn: async ({ signal }) =>
-			jsonOrThrow(
-				await turret.feedback.$get(
-					{ query: input },
-					{ init: { signal } }
-				)
-			),
-		retry: false,
-	});
-
-const turretReplaySessionFeedbackQueryOptions = (
-	sessionId: string,
-	input?: InferRequestType<typeof replaySession.feedback.$get>["query"]
-) =>
-	queryOptions({
-		queryKey: [...turretKeys.sessions, sessionId, "feedback", input],
-		queryFn: async ({ signal }) =>
-			jsonOrThrow(
-				await replaySession.feedback.$get(
-					{
-						param: { id: encodeURIComponent(sessionId) },
-						query: input ?? {},
-					},
-					{ init: { signal } }
-				)
-			),
-		retry: false,
-	});
-
-function turretFeedbackStatusMutation(queryClient: QueryClient) {
-	return mutationOptions({
-		mutationFn: async (
-			input: { id: string } & InferRequestType<
-				(typeof turret.feedback)[":id"]["$patch"]
-			>["json"]
-		) =>
-			jsonOrThrow(
-				await turret.feedback[":id"].$patch({
-					param: { id: encodeURIComponent(input.id) },
-					json: { status: input.status },
-				})
-			),
-		onSuccess: async () => {
-			await Promise.all([
-				queryClient.invalidateQueries({
-					queryKey: turretKeys.feedback,
-				}),
-				queryClient.invalidateQueries({
-					queryKey: turretKeys.sessions,
-				}),
-			]);
-		},
-	});
-}
-
-// Linking changes a report, the issue it leaves, and the issue it joins, so
-// every issue and feedback reader refreshes.
-async function invalidateFeedbackLinks(queryClient: QueryClient) {
-	await Promise.all([
-		queryClient.invalidateQueries({ queryKey: turretKeys.feedback }),
-		queryClient.invalidateQueries({ queryKey: turretKeys.issues }),
-		queryClient.invalidateQueries({ queryKey: ["turret", "issue"] }),
-		queryClient.invalidateQueries({ queryKey: turretKeys.sessions }),
-	]);
-}
-
-const feedbackIssue = turret.feedback[":id"].issue;
-
-function turretFeedbackIssueMutation(queryClient: QueryClient) {
-	return mutationOptions({
-		mutationFn: async (
-			input:
-				| { action: "promote"; feedbackId: string }
-				| {
-						action: "link";
-						feedbackId: string;
-						issueFingerprint: string;
-				  }
-				| { action: "unlink"; feedbackId: string }
-		) => {
-			const param = { id: encodeURIComponent(input.feedbackId) };
-			switch (input.action) {
-				case "promote":
-					return jsonOrThrow(await feedbackIssue.$post({ param }));
-				case "link":
-					return jsonOrThrow(
-						await feedbackIssue.$put({
-							param,
-							json: { issueFingerprint: input.issueFingerprint },
-						})
-					);
-				case "unlink":
-					await jsonOrThrow(await feedbackIssue.$delete({ param }));
-					return { issueFingerprint: null };
-			}
-		},
-		onSuccess: () => invalidateFeedbackLinks(queryClient),
-	});
 }
 
 function turretIssueMutation(queryClient: QueryClient, fingerprint: string) {

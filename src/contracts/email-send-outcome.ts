@@ -40,10 +40,12 @@ export const adminEmailDeliverySchema = z.object({
 const URL_PATTERN = /\b[a-z][a-z0-9+.-]*:\/\/[^\s'"<>]*/gi;
 const ADDRESS_PATTERN = /[^\s'"<>()[\]@]+@[^\s'"<>()[\]@]+/g;
 // Longer provider text is cut before scanning it.
-const PROVIDER_MESSAGE_SCAN_LENGTH_MAX = 4_096;
+const PROVIDER_MESSAGE_SCAN_LENGTH_MAX = 4096;
 
 function truncate(text: string, lengthMax: number): string {
-	if (text.length <= lengthMax) return text;
+	if (text.length <= lengthMax) {
+		return text;
+	}
 	return `${text.slice(0, lengthMax - 1)}…`;
 }
 
@@ -62,16 +64,20 @@ export function sanitizeProviderMessage(message: string): string {
 	const cleaned = withoutControls(
 		message.slice(0, PROVIDER_MESSAGE_SCAN_LENGTH_MAX)
 	)
-		.replace(URL_PATTERN, "[url]")
-		.replace(ADDRESS_PATTERN, "[address]")
-		.replace(/\s+/g, " ")
+		.replaceAll(URL_PATTERN, "[url]")
+		.replaceAll(ADDRESS_PATTERN, "[address]")
+		.replaceAll(/\s+/g, " ")
 		.trim();
 	return truncate(cleaned, EMAIL_ERROR_MESSAGE_LENGTH_MAX);
 }
 
 export function boundedErrorCode(code: string | undefined): string | null {
-	if (code === undefined) return null;
+	if (code === undefined) {
+		return null;
+	}
 	const cleaned = sanitizeProviderMessage(code);
-	if (cleaned.length === 0) return null;
+	if (cleaned.length === 0) {
+		return null;
+	}
 	return truncate(cleaned, EMAIL_ERROR_CODE_LENGTH_MAX);
 }

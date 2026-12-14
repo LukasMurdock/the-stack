@@ -6,9 +6,12 @@ import { organizationFixture } from "../helpers/product";
 import { signedInApi } from "../helpers/product-http";
 import { readSqlRow } from "../helpers/sqlite-d1";
 import { ProductError } from "../../src/features/shared/context";
-import * as organizations from "../../src/features/organizations/operations";
-import * as members from "../../src/features/organizations/members";
-import * as projects from "../../src/features/projects/operations";
+import { createOrganization } from "../../src/features/organizations/operations";
+import { changeMember } from "../../src/features/organizations/members";
+import {
+	createProject,
+	listProjects,
+} from "../../src/features/projects/operations";
 import {
 	projectResponseSchema,
 	projectsResponseSchema,
@@ -18,42 +21,39 @@ import { productErrorSchema } from "../../src/contracts/operation";
 
 // The removable example's operations. Core organization tests must not
 // depend on anything here.
-const failure = (code: string) => (error: unknown) =>
-	error instanceof ProductError && error.code === code;
+const failure =
+	(code: string): assert.AssertPredicate =>
+	(error) =>
+		error instanceof ProductError && error.code === code;
 test("example writes require editor access and lists isolate tenants", async (t) => {
 	const f = await organizationFixture();
 	t.after(() => f.sqlite.close());
-	const project = await projects.createProject(
-		f.actor("editor"),
-		f.organizationId,
-		{ name: " Launch ", description: " Plan " }
-	);
+	const project = await createProject(f.actor("editor"), f.organizationId, {
+		name: " Launch ",
+		description: " Plan ",
+	});
 	assert.equal(project.name, "Launch");
 	assert.equal(project.description, "Plan");
 	assert.equal(
-		(await projects.listProjects(f.actor("viewer"), f.organizationId)).rows
-			.length,
+		(await listProjects(f.actor("viewer"), f.organizationId)).rows.length,
 		1
 	);
 	await assert.rejects(
 		() =>
-			projects.createProject(f.actor("viewer"), f.organizationId, {
+			createProject(f.actor("viewer"), f.organizationId, {
 				name: "No",
 				description: "",
 			}),
 		failure("forbidden")
 	);
 	await assert.rejects(
-		() => projects.listProjects(f.actor("outsider"), f.organizationId),
+		() => listProjects(f.actor("outsider"), f.organizationId),
 		failure("not_found")
 	);
-	const other = await organizations.createOrganization(f.actor("owner"), {
+	const other = await createOrganization(f.actor("owner"), {
 		name: "Other",
 	});
-	assert.deepEqual(
-		(await projects.listProjects(f.actor("owner"), other.id)).rows,
-		[]
-	);
+	assert.deepEqual((await listProjects(f.actor("owner"), other.id)).rows, []);
 });
 test("lists page in insertion order with totals from the same filters", async (t) => {
 	const f = await organizationFixture();
@@ -61,29 +61,26 @@ test("lists page in insertion order with totals from the same filters", async (t
 	// Every project lands in one millisecond: the list keeps the order of writes.
 	const now = Date.now();
 	t.mock.method(Date, "now", () => now);
-	const created: string[] = [];
-	for (let index = 0; index < 51; index++)
+	const created: Array<string> = [];
+	for (let index = 0; index < 51; index++) {
 		created.push(
 			(
-				await projects.createProject(
-					f.actor("owner"),
-					f.organizationId,
-					{
-						name: `Project ${index}`,
-						description: "",
-					}
-				)
+				await createProject(f.actor("owner"), f.organizationId, {
+					name: `Project ${index}`,
+					description: "",
+				})
 			).id
 		);
-	const other = await organizations.createOrganization(f.actor("owner"), {
+	}
+	const other = await createOrganization(f.actor("owner"), {
 		name: "Other",
 	});
-	await projects.createProject(f.actor("owner"), other.id, {
+	await createProject(f.actor("owner"), other.id, {
 		name: "Elsewhere",
 		description: "",
 	});
 	const list = (offset: number) =>
-		projects.listProjects(f.actor("viewer"), f.organizationId, { offset });
+		listProjects(f.actor("viewer"), f.organizationId, { offset });
 	const [first, second, past] = [
 		await list(0),
 		await list(50),
@@ -104,7 +101,7 @@ test("lists page in insertion order with totals from the same filters", async (t
 	assert.deepEqual(past.rows, []);
 	await assert.rejects(
 		() =>
-			projects.createProject(f.actor("owner"), f.organizationId, {
+			createProject(f.actor("owner"), f.organizationId, {
 				name: " ",
 				description: "",
 			}),
@@ -118,24 +115,25 @@ test("membership revoked between the access check and insert prevents the write"
 	// Intercept the write preparation, after requireMembership has completed.
 	const prepare = f.binding.prepare;
 	f.binding.prepare = (query) => {
-		if (query.startsWith('insert into "projects"'))
+		if (query.startsWith('insert into "projects"')) {
 			f.sqlite
 				.prepare("delete from memberships where user_id = 'editor'")
 				.run();
+		}
 		return prepare(query);
 	};
 	const context = f.actor("editor");
 
 	await assert.rejects(
 		() =>
-			projects.createProject(context, f.organizationId, {
+			createProject(context, f.organizationId, {
 				name: "Denied",
 				description: "",
 			}),
 		failure("forbidden")
 	);
 	assert.deepEqual(
-		(await projects.listProjects(f.actor("owner"), f.organizationId)).rows,
+		(await listProjects(f.actor("owner"), f.organizationId)).rows,
 		[]
 	);
 });
@@ -143,12 +141,12 @@ test("membership revoked between the access check and insert prevents the write"
 test("demoted editors lose example writes", async (t) => {
 	const f = await organizationFixture();
 	t.after(() => f.sqlite.close());
-	await members.changeMember(f.actor("owner"), f.organizationId, "editor", {
+	await changeMember(f.actor("owner"), f.organizationId, "editor", {
 		role: "viewer",
 	});
 	await assert.rejects(
 		() =>
-			projects.createProject(f.actor("editor"), f.organizationId, {
+			createProject(f.actor("editor"), f.organizationId, {
 				name: "No",
 				description: "",
 			}),
@@ -192,12 +190,13 @@ test("example HTTP routes authenticate, validate, limit bodies and page", async 
 		).json()
 	);
 	const path = `/organizations/${organization.id}/projects`;
-	for (const method of ["GET", "POST"])
+	for (const method of ["GET", "POST"]) {
 		assert.equal(
 			(await request(path, method, undefined, "")).status,
 			401,
 			`${method} ${path}`
 		);
+	}
 	const response = await request(path, "POST", {
 		name: "Launch",
 		description: "",

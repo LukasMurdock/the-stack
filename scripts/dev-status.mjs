@@ -6,7 +6,9 @@ import { loadLocalEnv } from "./local-env.mjs";
 
 const cwd = process.cwd();
 const loaded = loadLocalEnv();
-if (loaded.error) throw loaded.error;
+if (loaded.error) {
+	throw loaded.error;
+}
 
 /**
  * @param {string} label

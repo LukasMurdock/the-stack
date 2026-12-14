@@ -2,95 +2,92 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { organizationFixture, productFixture } from "../helpers/product";
 import { ProductError } from "../../src/features/shared/context";
-import * as organizations from "../../src/features/organizations/operations";
-import * as members from "../../src/features/organizations/members";
-import * as invitations from "../../src/features/organizations/invitations";
-const failure = (code: string) => (error: unknown) =>
-	error instanceof ProductError && error.code === code;
+import {
+	createOrganization,
+	getOrganization,
+	listOrganizations,
+} from "../../src/features/organizations/operations";
+import {
+	changeMember,
+	listMembers,
+	removeMember,
+} from "../../src/features/organizations/members";
+import {
+	acceptInvitation,
+	invitationRegistration,
+	inviteMember,
+	listInvitations,
+	revokeInvitation,
+} from "../../src/features/organizations/invitations";
+
+const failure =
+	(code: string): assert.AssertPredicate =>
+	(error) =>
+		error instanceof ProductError && error.code === code;
 test("organization ownership is atomic and tenant reads are scoped", async (t) => {
 	const f = await organizationFixture();
 	t.after(() => f.sqlite.close());
 	assert.equal(
-		(
-			await organizations.getOrganization(
-				f.actor("owner"),
-				f.organizationId
-			)
-		).role,
+		(await getOrganization(f.actor("owner"), f.organizationId)).role,
 		"owner"
 	);
-	assert.deepEqual(
-		await organizations.listOrganizations(f.actor("outsider")),
-		{ rows: [], page: { offset: 0, total: 0 } }
-	);
+	assert.deepEqual(await listOrganizations(f.actor("outsider")), {
+		rows: [],
+		page: { offset: 0, total: 0 },
+	});
 	await assert.rejects(
-		() =>
-			organizations.getOrganization(
-				f.actor("outsider"),
-				f.organizationId
-			),
+		() => getOrganization(f.actor("outsider"), f.organizationId),
 		failure("not_found")
 	);
 	await assert.rejects(
-		() => organizations.listOrganizations(f.actor("owner"), { offset: -1 }),
+		() => listOrganizations(f.actor("owner"), { offset: -1 }),
 		failure("invalid_input")
 	);
 	f.sqlite.exec(
 		"create trigger reject_owner before insert on memberships begin select raise(abort, 'member unavailable'); end;"
 	);
 	await assert.rejects(
-		() =>
-			organizations.createOrganization(f.actor("owner"), { name: "New" }),
+		() => createOrganization(f.actor("owner"), { name: "New" }),
 		/member unavailable/
 	);
-	assert.equal(
-		(await organizations.listOrganizations(f.actor("owner"))).rows.length,
-		1
-	);
+	assert.equal((await listOrganizations(f.actor("owner"))).rows.length, 1);
 });
 test("member policy protects the owner and applies role changes", async (t) => {
 	const f = await organizationFixture();
 	t.after(() => f.sqlite.close());
 	await assert.rejects(
-		() => members.removeMember(f.actor("owner"), f.organizationId, "owner"),
+		() => removeMember(f.actor("owner"), f.organizationId, "owner"),
 		failure("not_found")
 	);
 	await assert.rejects(
 		() =>
-			members.changeMember(f.actor("owner"), f.organizationId, "owner", {
+			changeMember(f.actor("owner"), f.organizationId, "owner", {
 				role: "viewer",
 			}),
 		failure("not_found")
 	);
 	await assert.rejects(
-		() =>
-			members.removeMember(f.actor("editor"), f.organizationId, "viewer"),
+		() => removeMember(f.actor("editor"), f.organizationId, "viewer"),
 		failure("forbidden")
 	);
-	await members.changeMember(f.actor("owner"), f.organizationId, "editor", {
+	await changeMember(f.actor("owner"), f.organizationId, "editor", {
 		role: "viewer",
 	});
 	assert.equal(
-		(
-			await organizations.getOrganization(
-				f.actor("editor"),
-				f.organizationId
-			)
-		).role,
+		(await getOrganization(f.actor("editor"), f.organizationId)).role,
 		"viewer"
 	);
 });
 test("invitations require matching verified email; successful retries do not restore removed membership", async (t) => {
 	const f = await organizationFixture();
 	t.after(() => f.sqlite.close());
-	const invite = await invitations.inviteMember(
-		f.actor("owner"),
-		f.organizationId,
-		{ email: " OUTSIDER@example.test ", role: "editor" }
-	);
+	const invite = await inviteMember(f.actor("owner"), f.organizationId, {
+		email: " OUTSIDER@example.test ",
+		role: "editor",
+	});
 	await assert.rejects(
 		() =>
-			invitations.acceptInvitation(f.actor("viewer"), {
+			acceptInvitation(f.actor("viewer"), {
 				token: invite.token,
 			}),
 		failure("not_found")
@@ -102,7 +99,7 @@ test("invitations require matching verified email; successful retries do not res
 		.run();
 	await assert.rejects(
 		() =>
-			invitations.acceptInvitation(f.actor("outsider"), {
+			acceptInvitation(f.actor("outsider"), {
 				token: invite.token,
 			}),
 		failure("not_found")
@@ -114,27 +111,27 @@ test("invitations require matching verified email; successful retries do not res
 		.run();
 	const accepted = await Promise.all(
 		Array.from({ length: 4 }, () =>
-			invitations.acceptInvitation(f.actor("outsider"), {
+			acceptInvitation(f.actor("outsider"), {
 				token: invite.token,
 			})
 		)
 	);
 	assert.ok(accepted.every((org) => org.role === "editor"));
-	await members.changeMember(f.actor("owner"), f.organizationId, "outsider", {
+	await changeMember(f.actor("owner"), f.organizationId, "outsider", {
 		role: "viewer",
 	});
 	assert.equal(
 		(
-			await invitations.acceptInvitation(f.actor("outsider"), {
+			await acceptInvitation(f.actor("outsider"), {
 				token: invite.token,
 			})
 		).role,
 		"viewer"
 	);
-	await members.removeMember(f.actor("owner"), f.organizationId, "outsider");
+	await removeMember(f.actor("owner"), f.organizationId, "outsider");
 	await assert.rejects(
 		() =>
-			invitations.acceptInvitation(f.actor("outsider"), {
+			acceptInvitation(f.actor("outsider"), {
 				token: invite.token,
 			}),
 		failure("not_found")
@@ -143,62 +140,54 @@ test("invitations require matching verified email; successful retries do not res
 test("expired/revoked invitations fail and membership failure rolls back consumption", async (t) => {
 	const f = await organizationFixture();
 	t.after(() => f.sqlite.close());
-	const invite = await invitations.inviteMember(
-		f.actor("owner"),
-		f.organizationId,
-		{ email: "outsider@example.test", role: "viewer" }
-	);
+	const invite = await inviteMember(f.actor("owner"), f.organizationId, {
+		email: "outsider@example.test",
+		role: "viewer",
+	});
 	f.sqlite.exec(
 		"create trigger reject_member before insert on memberships begin select raise(abort, 'member unavailable'); end;"
 	);
 	await assert.rejects(
 		() =>
-			invitations.acceptInvitation(f.actor("outsider"), {
+			acceptInvitation(f.actor("outsider"), {
 				token: invite.token,
 			}),
 		/member unavailable/
 	);
 	f.sqlite.exec("drop trigger reject_member");
-	await invitations.revokeInvitation(
-		f.actor("owner"),
-		f.organizationId,
-		invite.id
-	);
+	await revokeInvitation(f.actor("owner"), f.organizationId, invite.id);
 	await assert.rejects(
 		() =>
-			invitations.acceptInvitation(f.actor("outsider"), {
+			acceptInvitation(f.actor("outsider"), {
 				token: invite.token,
 			}),
 		failure("not_found")
 	);
-	const expired = await invitations.inviteMember(
-		f.actor("owner"),
-		f.organizationId,
-		{ email: "outsider@example.test", role: "viewer" }
-	);
+	const expired = await inviteMember(f.actor("owner"), f.organizationId, {
+		email: "outsider@example.test",
+		role: "viewer",
+	});
 	f.sqlite
 		.prepare("update invitations set expires_at = 0 where id = ?")
 		.run(expired.id);
 	await assert.rejects(
 		() =>
-			invitations.acceptInvitation(f.actor("outsider"), {
+			acceptInvitation(f.actor("outsider"), {
 				token: expired.token,
 			}),
 		failure("not_found")
 	);
 	assert.deepEqual(
-		(await invitations.listInvitations(f.actor("owner"), f.organizationId))
-			.rows,
+		(await listInvitations(f.actor("owner"), f.organizationId)).rows,
 		[]
 	);
 });
 test("member and invitation pages use ID tie-breakers for equal sort values", async (t) => {
 	const f = productFixture();
 	t.after(() => f.sqlite.close());
-	const organization = await organizations.createOrganization(
-		f.actor("owner"),
-		{ name: "Tied pages" }
-	);
+	const organization = await createOrganization(f.actor("owner"), {
+		name: "Tied pages",
+	});
 	f.sqlite.exec("UPDATE auth_user SET name='Repeated' WHERE id='owner'");
 	const ids = Array.from(
 		{ length: 51 },
@@ -224,9 +213,9 @@ test("member and invitation pages use ID tie-breakers for equal sort values", as
 			.run(id, organization.id, `${id}@invited.test`, id, expiry);
 	}
 	const memberPages = [
-		...(await members.listMembers(f.actor("owner"), organization.id)).rows,
+		...(await listMembers(f.actor("owner"), organization.id)).rows,
 		...(
-			await members.listMembers(f.actor("owner"), organization.id, {
+			await listMembers(f.actor("owner"), organization.id, {
 				offset: 50,
 			})
 		).rows,
@@ -236,15 +225,11 @@ test("member and invitation pages use ID tie-breakers for equal sort values", as
 		[...ids, "owner"]
 	);
 	const invitationPages = [
+		...(await listInvitations(f.actor("owner"), organization.id)).rows,
 		...(
-			await invitations.listInvitations(f.actor("owner"), organization.id)
-		).rows,
-		...(
-			await invitations.listInvitations(
-				f.actor("owner"),
-				organization.id,
-				{ offset: 50 }
-			)
+			await listInvitations(f.actor("owner"), organization.id, {
+				offset: 50,
+			})
 		).rows,
 	];
 	assert.deepEqual(
@@ -256,14 +241,10 @@ test("member and invitation pages use ID tie-breakers for equal sort values", as
 test("invitation eligibility agrees at expiry while accepted retries remain independent", async (t) => {
 	const f = await organizationFixture();
 	t.after(() => f.sqlite.close());
-	const invite = await invitations.inviteMember(
-		f.actor("owner"),
-		f.organizationId,
-		{
-			email: "outsider@example.test",
-			role: "viewer",
-		}
-	);
+	const invite = await inviteMember(f.actor("owner"), f.organizationId, {
+		email: "outsider@example.test",
+		role: "viewer",
+	});
 	let now = invite.expiresAt - 1;
 	t.mock.method(Date, "now", () => now);
 	const registration = {
@@ -273,53 +254,42 @@ test("invitation eligibility agrees at expiry while accepted retries remain inde
 		password: "Valid-password-123!",
 	};
 	assert.equal(
-		(await invitations.listInvitations(f.actor("owner"), f.organizationId))
-			.rows[0]?.id,
+		(await listInvitations(f.actor("owner"), f.organizationId)).rows[0]?.id,
 		invite.id
 	);
-	await invitations.invitationRegistration(f.db, registration);
+	await invitationRegistration(f.db, registration);
 	now = invite.expiresAt;
 	assert.deepEqual(
-		(await invitations.listInvitations(f.actor("owner"), f.organizationId))
-			.rows,
+		(await listInvitations(f.actor("owner"), f.organizationId)).rows,
 		[]
 	);
 	await assert.rejects(
-		() => invitations.invitationRegistration(f.db, registration),
+		() => invitationRegistration(f.db, registration),
 		failure("not_found")
 	);
 	await assert.rejects(
 		() =>
-			invitations.acceptInvitation(f.actor("outsider"), {
+			acceptInvitation(f.actor("outsider"), {
 				token: invite.token,
 			}),
 		failure("not_found")
 	);
 	// Expiry does not prevent the owner from revoking the unconsumed invitation.
-	await invitations.revokeInvitation(
-		f.actor("owner"),
-		f.organizationId,
-		invite.id
-	);
-	const accepted = await invitations.inviteMember(
-		f.actor("owner"),
-		f.organizationId,
-		{
-			email: "outsider@example.test",
-			role: "viewer",
-		}
-	);
-	await invitations.acceptInvitation(f.actor("outsider"), {
+	await revokeInvitation(f.actor("owner"), f.organizationId, invite.id);
+	const accepted = await inviteMember(f.actor("owner"), f.organizationId, {
+		email: "outsider@example.test",
+		role: "viewer",
+	});
+	await acceptInvitation(f.actor("outsider"), {
 		token: accepted.token,
 	});
 	assert.deepEqual(
-		(await invitations.listInvitations(f.actor("owner"), f.organizationId))
-			.rows,
+		(await listInvitations(f.actor("owner"), f.organizationId)).rows,
 		[]
 	);
 	await assert.rejects(
 		() =>
-			invitations.invitationRegistration(f.db, {
+			invitationRegistration(f.db, {
 				...registration,
 				token: accepted.token,
 			}),
@@ -328,7 +298,7 @@ test("invitation eligibility agrees at expiry while accepted retries remain inde
 	now = accepted.expiresAt + 1;
 	assert.equal(
 		(
-			await invitations.acceptInvitation(f.actor("outsider"), {
+			await acceptInvitation(f.actor("outsider"), {
 				token: accepted.token,
 			})
 		).role,
@@ -342,20 +312,12 @@ test("member operations validate target IDs and preserve opaque Better Auth IDs"
 	for (const userId of ["", "x".repeat(129)]) {
 		for (const operation of [
 			() =>
-				members.changeMember(
-					f.actor("owner"),
-					f.organizationId,
-					userId,
-					{ role: "viewer" }
-				),
-			() =>
-				members.removeMember(
-					f.actor("owner"),
-					f.organizationId,
-					userId
-				),
+				changeMember(f.actor("owner"), f.organizationId, userId, {
+					role: "viewer",
+				}),
+			() => removeMember(f.actor("owner"), f.organizationId, userId),
 		]) {
-			await assert.rejects(operation, (error: unknown) => {
+			await assert.rejects(operation, (error) => {
 				assert.ok(error instanceof ProductError);
 				assert.equal(error.code, "invalid_input");
 				assert.ok(error.fields?.userId);
@@ -372,20 +334,20 @@ test("member operations validate target IDs and preserve opaque Better Auth IDs"
 	f.sqlite
 		.prepare("insert into memberships values (?, ?, 'editor')")
 		.run(f.organizationId, userId);
-	await members.changeMember(f.actor("owner"), f.organizationId, userId, {
+	await changeMember(f.actor("owner"), f.organizationId, userId, {
 		role: "viewer",
 	});
 	assert.equal(
-		(
-			await members.listMembers(f.actor("owner"), f.organizationId)
-		).rows.find((member) => member.userId === userId)?.role,
+		(await listMembers(f.actor("owner"), f.organizationId)).rows.find(
+			(member) => member.userId === userId
+		)?.role,
 		"viewer"
 	);
-	await members.removeMember(f.actor("owner"), f.organizationId, userId);
+	await removeMember(f.actor("owner"), f.organizationId, userId);
 	assert.equal(
-		(
-			await members.listMembers(f.actor("owner"), f.organizationId)
-		).rows.some((member) => member.userId === userId),
+		(await listMembers(f.actor("owner"), f.organizationId)).rows.some(
+			(member) => member.userId === userId
+		),
 		false
 	);
 });
@@ -399,13 +361,14 @@ test("invitation creation rechecks membership removal and role downgrade inside 
 		t.after(() => f.sqlite.close());
 		const prepare = f.binding.prepare;
 		f.binding.prepare = (query) => {
-			if (query.startsWith('insert into "invitations"'))
+			if (query.startsWith('insert into "invitations"')) {
 				f.sqlite.exec(change);
+			}
 			return prepare(query);
 		};
 		await assert.rejects(
 			() =>
-				invitations.inviteMember(f.actor("owner"), f.organizationId, {
+				inviteMember(f.actor("owner"), f.organizationId, {
 					email: "outsider@example.test",
 					role: "viewer",
 				}),

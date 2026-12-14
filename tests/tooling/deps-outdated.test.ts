@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import type { SpawnSyncReturns } from "node:child_process";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import test from "node:test";
+import test, { before, describe } from "node:test";
 import {
 	bumpOf,
 	formatReport,
@@ -79,7 +80,7 @@ test("the report batches patch and minor, and lists majors and deprecations", ()
 });
 
 function runWithFakePnpm(
-	args: readonly string[],
+	args: ReadonlyArray<string>,
 	stdout: string,
 	code: number
 ) {
@@ -105,16 +106,28 @@ function runWithFakePnpm(
 	}
 }
 
-test("the command prints the report although pnpm outdated exits 1", () => {
-	const result = runWithFakePnpm([], report, 1);
-	assert.equal(result.status, 0, result.stderr);
-	assert.match(result.stdout, /# Outdated dependencies \(5\)/);
-});
+describe("pnpm deps:outdated CLI", () => {
+	let printed: SpawnSyncReturns<string> | undefined;
+	let broken: SpawnSyncReturns<string> | undefined;
+	let usage: SpawnSyncReturns<string> | undefined;
 
-test("the command fails on an unreadable report and refuses arguments", () => {
-	const broken = runWithFakePnpm([], "not json", 1);
-	assert.equal(broken.status, 1);
-	const usage = runWithFakePnpm(["--bogus"], report, 1);
-	assert.equal(usage.status, 2);
-	assert.match(usage.stderr, /Usage: pnpm deps:outdated/);
+	before(() => {
+		printed = runWithFakePnpm([], report, 1);
+		broken = runWithFakePnpm([], "not json", 1);
+		usage = runWithFakePnpm(["--bogus"], report, 1);
+	});
+
+	test("the command prints the report although pnpm outdated exits 1", () => {
+		assert.ok(printed);
+		assert.equal(printed.status, 0, printed.stderr);
+		assert.match(printed.stdout, /# Outdated dependencies \(5\)/);
+	});
+
+	test("the command fails on an unreadable report and refuses arguments", () => {
+		assert.ok(broken);
+		assert.ok(usage);
+		assert.equal(broken.status, 1);
+		assert.equal(usage.status, 2);
+		assert.match(usage.stderr, /Usage: pnpm deps:outdated/);
+	});
 });

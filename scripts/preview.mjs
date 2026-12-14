@@ -35,15 +35,16 @@ if (process.env.STACK_E2E === "1") {
 	await withCheckoutLock(process.cwd(), async () => {
 		const astro = start(e2ePaths(port).deployConfig);
 		const health = await waitForHealth(
-			`http://127.0.0.1:${port}/api/readiness`,
+			() => `http://127.0.0.1:${port}/api/readiness`,
 			{ exited: () => astro.exitCode !== null }
 		);
 		// Playwright keeps waiting on its own deadline; say why the lock is
 		// released before the preview answered.
-		if (!health.ok)
+		if (!health.ok) {
 			process.stderr.write(
 				`Preview on port ${port} was not ready (${health.error}); releasing the checkout lock.\n`
 			);
+		}
 	});
 } else {
 	start(VOID_POINTER);

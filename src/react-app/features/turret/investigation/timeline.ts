@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type { ReplayConsoleItem } from "../session/useReplayPlayer";
 
 import {
@@ -31,7 +32,8 @@ export type TimelineEntry<E extends Timed, F extends Timed, R extends Timed> =
 const kindOrder = { request: 0, console: 1, error: 2, feedback: 3 };
 
 function epochMs(ts: string | number): number {
-	return typeof ts === "number" ? ts : new Date(ts).getTime();
+	const numeric = z.number().safeParse(ts);
+	return numeric.success ? numeric.data : new Date(ts).getTime();
 }
 
 export function nearbyWindow(occurrenceTs: number) {
@@ -48,13 +50,13 @@ export function buildInvestigationTimeline<
 	F extends Timed,
 	R extends Timed,
 >(input: {
-	errors: E[];
-	feedback: F[];
-	requests: R[];
-	console: ReplayConsoleItem[];
+	errors: Array<E>;
+	feedback: Array<F>;
+	requests: Array<R>;
+	console: Array<ReplayConsoleItem>;
 	window: { from: number; to: number } | null;
-}): TimelineEntry<E, F, R>[] {
-	const entries: TimelineEntry<E, F, R>[] = [
+}): Array<TimelineEntry<E, F, R>> {
+	const entries: Array<TimelineEntry<E, F, R>> = [
 		...input.requests.map((value) => ({
 			kind: "request" as const,
 			key: `request:${value.id}`,
@@ -92,10 +94,14 @@ export function buildInvestigationTimeline<
 
 // Formats an entry's time relative to the occurrence under investigation.
 export function formatOffset(ms: number): string {
-	if (ms === 0) return "0s";
+	if (ms === 0) {
+		return "0s";
+	}
 	const sign = ms < 0 ? "−" : "+";
 	const abs = Math.abs(ms);
-	if (abs < 60_000) return `${sign}${(abs / 1000).toFixed(1)}s`;
+	if (abs < 60_000) {
+		return `${sign}${(abs / 1000).toFixed(1)}s`;
+	}
 	const minutes = Math.floor(abs / 60_000);
 	const seconds = Math.floor((abs % 60_000) / 1000);
 	return `${sign}${minutes}m ${String(seconds).padStart(2, "0")}s`;

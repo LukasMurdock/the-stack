@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
-import { toneClasses, type Tone } from "./tone";
+import { toneClasses } from "./tone";
+import type { Tone } from "./tone";
 
 // A state as a chip. The label always carries the meaning; color only
 // reinforces it.

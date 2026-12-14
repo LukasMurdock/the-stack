@@ -32,8 +32,64 @@ function files(directory: string) {
 		.map((name) => resolve(root, directory, name));
 }
 
+function isTypeOnlyImportClause(clause: ts.ImportClause | undefined): boolean {
+	if (clause?.isTypeOnly === true) {
+		return true;
+	}
+	const named = clause?.namedBindings;
+	return Boolean(
+		!clause?.name &&
+		named &&
+		ts.isNamedImports(named) &&
+		named.elements.length > 0 &&
+		named.elements.every((item) => item.isTypeOnly)
+	);
+}
+
+function extractModuleSpecifier(
+	node: ts.Node
+): { specifier: string; typeOnly: boolean } | null {
+	if (
+		ts.isImportDeclaration(node) &&
+		ts.isStringLiteral(node.moduleSpecifier)
+	) {
+		return {
+			specifier: node.moduleSpecifier.text,
+			typeOnly: isTypeOnlyImportClause(node.importClause),
+		};
+	}
+	if (
+		ts.isExportDeclaration(node) &&
+		node.moduleSpecifier &&
+		ts.isStringLiteral(node.moduleSpecifier)
+	) {
+		return {
+			specifier: node.moduleSpecifier.text,
+			typeOnly: node.isTypeOnly,
+		};
+	}
+	if (
+		ts.isImportTypeNode(node) &&
+		ts.isLiteralTypeNode(node.argument) &&
+		ts.isStringLiteral(node.argument.literal)
+	) {
+		return { specifier: node.argument.literal.text, typeOnly: true };
+	}
+	if (
+		ts.isCallExpression(node) &&
+		node.arguments.length > 0 &&
+		ts.isStringLiteral(node.arguments[0]) &&
+		(node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+			(ts.isIdentifier(node.expression) &&
+				node.expression.text === "require"))
+	) {
+		return { specifier: node.arguments[0].text, typeOnly: false };
+	}
+	return null;
+}
+
 test("source, scripts and tests import only declared packages and respect browser runtime boundaries", () => {
-	const violations: string[] = [];
+	const violations: Array<string> = [];
 	for (const filename of [
 		...files("src"),
 		...files("scripts"),
@@ -53,14 +109,17 @@ test("source, scripts and tests import only declared packages and respect browse
 				path
 			);
 		function check(specifier: string, typeOnly: boolean) {
-			if (isBuiltin(specifier) || /^[a-z][\w-]*:/.test(specifier)) return;
+			if (isBuiltin(specifier) || /^[a-z][\w-]*:/.test(specifier)) {
+				return;
+			}
 			if (!specifier.startsWith(".") && !specifier.startsWith("@/")) {
 				const name = specifier
 					.split("/")
 					.slice(0, specifier.startsWith("@") ? 2 : 1)
 					.join("/");
-				if (!packages.has(name))
+				if (!packages.has(name)) {
 					violations.push(`${path}: undeclared package ${name}`);
+				}
 				return;
 			}
 			const target = specifier.startsWith("@/")
@@ -72,50 +131,16 @@ test("source, scripts and tests import only declared packages and respect browse
 				/^src\/(?:(?:worker|bindings)(?:\/|$)|features\/(?:[^/]+\/(?:operations|authorization|members|invitations|http)|shared\/context)(?:\.ts|$))/.test(
 					relative(root, target)
 				)
-			)
+			) {
 				violations.push(
 					`${path}: browser runtime imports ${specifier}`
 				);
+			}
 		}
 		function visit(node: ts.Node) {
-			if (
-				ts.isImportDeclaration(node) &&
-				ts.isStringLiteral(node.moduleSpecifier)
-			) {
-				const clause = node.importClause;
-				const named = clause?.namedBindings;
-				check(
-					node.moduleSpecifier.text,
-					clause?.isTypeOnly === true ||
-						Boolean(
-							!clause?.name &&
-							named &&
-							ts.isNamedImports(named) &&
-							named.elements.length > 0 &&
-							named.elements.every((item) => item.isTypeOnly)
-						)
-				);
-			} else if (
-				ts.isExportDeclaration(node) &&
-				node.moduleSpecifier &&
-				ts.isStringLiteral(node.moduleSpecifier)
-			) {
-				check(node.moduleSpecifier.text, node.isTypeOnly);
-			} else if (
-				ts.isImportTypeNode(node) &&
-				ts.isLiteralTypeNode(node.argument) &&
-				ts.isStringLiteral(node.argument.literal)
-			) {
-				check(node.argument.literal.text, true);
-			} else if (
-				ts.isCallExpression(node) &&
-				node.arguments.length &&
-				ts.isStringLiteral(node.arguments[0]) &&
-				(node.expression.kind === ts.SyntaxKind.ImportKeyword ||
-					(ts.isIdentifier(node.expression) &&
-						node.expression.text === "require"))
-			) {
-				check(node.arguments[0].text, false);
+			const extracted = extractModuleSpecifier(node);
+			if (extracted) {
+				check(extracted.specifier, extracted.typeOnly);
 			}
 			ts.forEachChild(node, visit);
 		}

@@ -1,12 +1,10 @@
 import { pageSchema } from "../../contracts/pagination";
+import type { z } from "zod";
 import { and, eq, exists, gt, isNull, sql } from "drizzle-orm";
 import { resourceIdSchema } from "../../contracts/operation";
 import { membershipPredicate, requireMembership } from "./authorization";
-import {
-	commandInput,
-	ProductError,
-	type OperationContext,
-} from "../shared/context";
+import { commandInput, ProductError } from "../shared/context";
+import type { OperationContext } from "../shared/context";
 import { matchedRows, readPage } from "../shared/paging";
 import {
 	auth_user,
@@ -38,7 +36,7 @@ function activeInvitationPredicate(now: number) {
 export async function listInvitations(
 	context: OperationContext,
 	organizationId: string,
-	input: unknown = {}
+	input: z.input<typeof pageSchema> = {}
 ) {
 	const { offset } = commandInput(pageSchema, input);
 	commandInput(resourceIdSchema, organizationId);
@@ -76,7 +74,10 @@ async function hashToken(token: string) {
 
 // Registration proves possession of a live invitation, but does not consume it
 // or grant membership. Acceptance still requires ownership of the verified email.
-export async function invitationRegistration(db: CoreDb, input: unknown) {
+export async function invitationRegistration(
+	db: CoreDb,
+	input: z.input<typeof registerInvitationSchema>
+) {
 	const command = commandInput(registerInvitationSchema, input);
 	const tokenHash = await hashToken(command.token);
 	const [invitation] = await db
@@ -90,17 +91,18 @@ export async function invitationRegistration(db: CoreDb, input: unknown) {
 			)
 		)
 		.limit(1);
-	if (!invitation)
+	if (!invitation) {
 		throw new ProductError(
 			"not_found",
 			"Invitation is expired, revoked, or does not match your email."
 		);
+	}
 	return command;
 }
 export async function inviteMember(
 	context: OperationContext,
 	organizationId: string,
-	input: unknown
+	input: z.input<typeof inviteMemberSchema>
 ) {
 	commandInput(resourceIdSchema, organizationId);
 	const command = commandInput(inviteMemberSchema, input);
@@ -134,11 +136,12 @@ export async function inviteMember(
 				)
 		)
 		.returning({ id: invitations.id });
-	if (!rows.length)
+	if (!rows.length) {
 		throw new ProductError(
 			"forbidden",
 			"Your access changed. Reload and try again."
 		);
+	}
 	return { id, token, expiresAt };
 }
 export async function revokeInvitation(
@@ -161,12 +164,13 @@ export async function revokeInvitation(
 			)
 		)
 		.returning();
-	if (!rows.length)
+	if (!rows.length) {
 		throw new ProductError("not_found", "Pending invitation not found.");
+	}
 }
 export async function acceptInvitation(
 	context: OperationContext,
-	input: unknown
+	input: z.input<typeof acceptInvitationSchema>
 ) {
 	const command = commandInput(acceptInvitationSchema, input);
 	const tokenHash = await hashToken(command.token);
@@ -243,7 +247,9 @@ export async function acceptInvitation(
 					eq(invitations.acceptedBy, context.actor.userId)
 				)
 			);
-		if (previous) return getOrganization(context, previous.organizationId);
+		if (previous) {
+			return getOrganization(context, previous.organizationId);
+		}
 		throw new ProductError(
 			"not_found",
 			"Invitation is expired, revoked, or does not match your verified email."

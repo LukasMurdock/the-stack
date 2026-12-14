@@ -1,4 +1,4 @@
-import * as React from "react";
+import { useCallback } from "react";
 
 import {
 	NavigationMenu,
@@ -12,12 +12,14 @@ type DocsNavProps = {
 };
 
 function isActive(pathname: string, href: string) {
-	if (href === "/docs/") return pathname === "/docs" || pathname === "/docs/";
+	if (href === "/docs/") {
+		return pathname === "/docs" || pathname === "/docs/";
+	}
 	return pathname === href || pathname.startsWith(href);
 }
 
 export function DocsNav({ pathname }: DocsNavProps) {
-	const linkClass = React.useCallback(
+	const linkClass = useCallback(
 		(href: string) =>
 			isActive(pathname, href)
 				? "bg-accent text-accent-foreground"
@@ -25,7 +27,7 @@ export function DocsNav({ pathname }: DocsNavProps) {
 		[pathname]
 	);
 
-	const ariaCurrent = React.useCallback(
+	const ariaCurrent = useCallback(
 		(href: string) => (isActive(pathname, href) ? "page" : undefined),
 		[pathname]
 	);

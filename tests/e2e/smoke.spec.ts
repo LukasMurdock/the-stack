@@ -21,16 +21,19 @@ test("Astro replay starts only for authenticated sessions and tolerates session 
 	page,
 	baseURL,
 }) => {
-	if (!baseURL) throw new Error("The Worker base URL is required.");
-	const errors: string[] = [];
+	if (!baseURL) {
+		throw new Error("The Worker base URL is required.");
+	}
+	const errors: Array<string> = [];
 	page.on("pageerror", (error) => errors.push(error.message));
-	const initializations: string[] = [];
+	const initializations: Array<string> = [];
 	page.on("request", (request) => {
 		if (
 			new URL(request.url()).pathname ===
 			"/api/turret/replay-session/init"
-		)
+		) {
 			initializations.push(request.url());
+		}
 	});
 	for (const path of ["/", "/docs/v1/extend"]) {
 		const [session] = await Promise.all([
@@ -41,7 +44,7 @@ test("Astro replay starts only for authenticated sessions and tolerates session 
 			page.goto(path),
 		]);
 		expect(session.ok()).toBe(true);
-		await page.waitForLoadState("networkidle");
+		await expect(page.getByRole("heading").first()).toBeVisible();
 	}
 	expect(initializations).toHaveLength(0);
 	await page.route("**/api/auth/get-session", (route) =>
@@ -51,8 +54,15 @@ test("Astro replay starts only for authenticated sessions and tolerates session 
 			body: JSON.stringify({ message: "Session unavailable" }),
 		})
 	);
-	await page.goto("/");
-	await page.waitForLoadState("networkidle");
+	const [failedSession] = await Promise.all([
+		page.waitForResponse(
+			(response) =>
+				new URL(response.url()).pathname === "/api/auth/get-session"
+		),
+		page.goto("/"),
+	]);
+	expect(failedSession.status()).toBe(503);
+	await expect(page.getByRole("heading").first()).toBeVisible();
 	expect(initializations).toHaveLength(0);
 	await page.unroute("**/api/auth/get-session");
 	const signedIn = await page
@@ -114,7 +124,9 @@ test("an open Astro tab replaces capture on account change and stops after cross
 	context,
 	baseURL,
 }) => {
-	if (!baseURL) throw new Error("The Worker base URL is required.");
+	if (!baseURL) {
+		throw new Error("The Worker base URL is required.");
+	}
 	const signIn = async (email: string) => {
 		const response = await context.request.post("/api/auth/sign-in/email", {
 			headers: { Origin: baseURL },
@@ -124,13 +136,27 @@ test("an open Astro tab replaces capture on account change and stops after cross
 	};
 	await signIn("admin@example.test");
 	let chunks = 0;
+	let inFlightChunks = 0;
 	let initializations = 0;
 	await page.clock.install();
 	page.on("request", (request) => {
 		const path = new URL(request.url()).pathname;
-		if (path.endsWith("/chunk") && request.method() === "POST") chunks++;
-		if (path === "/api/turret/replay-session/init") initializations++;
+		if (path.endsWith("/chunk") && request.method() === "POST") {
+			chunks++;
+			inFlightChunks++;
+		}
+		if (path === "/api/turret/replay-session/init") {
+			initializations++;
+		}
 	});
+	const onChunkSettled = (request: { url(): string; method(): string }) => {
+		const path = new URL(request.url()).pathname;
+		if (path.endsWith("/chunk") && request.method() === "POST") {
+			inFlightChunks--;
+		}
+	};
+	page.on("requestfinished", onChunkSettled);
+	page.on("requestfailed", onChunkSettled);
 	const [initial] = await Promise.all([
 		page.waitForResponse(
 			(response) =>
@@ -179,12 +205,13 @@ test("an open Astro tab replaces capture on account change and stops after cross
 		.getByRole("button", { name: "Sign out", exact: true })
 		.click();
 	expect(await (await signedOut).json()).toBeNull();
-	await page.waitForLoadState("networkidle");
+	await page.clock.runFor(1000);
+	await expect.poll(() => inFlightChunks).toBe(0);
 	const before = chunks;
 	await page.evaluate(() => {
 		const node = document.createElement("div");
 		node.textContent = "Activity after sign-out";
-		document.body.appendChild(node);
+		document.body.insertAdjacentElement("beforeend", node);
 	});
 	await page.clock.runFor(5000);
 	expect(chunks).toBe(before);
@@ -233,7 +260,7 @@ test("a request body the Worker never reads does not fail the next request", asy
 }) => {
 	for (let attempt = 0; attempt < 3; attempt++) {
 		const rejected = await request.post("/api/not-a-route", {
-			data: { unread: "x".repeat(1_000) },
+			data: { unread: "x".repeat(1000) },
 		});
 		expect(rejected.status()).toBe(404);
 		const next = await request.get("/api/health");

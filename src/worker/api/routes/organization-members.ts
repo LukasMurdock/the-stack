@@ -1,20 +1,29 @@
 import { pageSchema } from "../../../contracts/pagination";
 import { OpenAPIHono, createRoute } from "@hono/zod-openapi";
-import * as contracts from "../../../contracts/organizations";
+import {
+	acknowledgementSchema,
+	changeMemberSchema,
+	memberTargetSchema,
+	membersResponseSchema,
+} from "../../../contracts/organizations";
 import {
 	errorResponses,
 	requireUser,
 	limitBody,
 	operationErrorHandler,
 	validationHook,
-	type OperationEnv,
 } from "./_shared/operation-http";
-import * as organizations from "../../../features/organizations/members";
+import type { OperationEnv } from "./_shared/operation-http";
+import {
+	changeMember,
+	listMembers,
+	removeMember,
+} from "../../../features/organizations/members";
 
 const app = new OpenAPIHono<OperationEnv>({ defaultHook: validationHook });
 app.onError(operationErrorHandler);
 
-const memberParams = contracts.memberTargetSchema;
+const memberParams = memberTargetSchema;
 const organizationParams = memberParams.pick({ organizationId: true });
 
 const getMembers = createRoute({
@@ -26,7 +35,7 @@ const getMembers = createRoute({
 		200: {
 			description: "Success",
 			content: {
-				"application/json": { schema: contracts.membersResponseSchema },
+				"application/json": { schema: membersResponseSchema },
 			},
 		},
 		...errorResponses,
@@ -42,7 +51,7 @@ const putMember = createRoute({
 		body: {
 			required: true,
 			content: {
-				"application/json": { schema: contracts.changeMemberSchema },
+				"application/json": { schema: changeMemberSchema },
 			},
 		},
 	},
@@ -50,7 +59,7 @@ const putMember = createRoute({
 		200: {
 			description: "Success",
 			content: {
-				"application/json": { schema: contracts.acknowledgementSchema },
+				"application/json": { schema: acknowledgementSchema },
 			},
 		},
 		...errorResponses,
@@ -66,7 +75,7 @@ const deleteMember = createRoute({
 		200: {
 			description: "Success",
 			content: {
-				"application/json": { schema: contracts.acknowledgementSchema },
+				"application/json": { schema: acknowledgementSchema },
 			},
 		},
 		...errorResponses,
@@ -75,7 +84,7 @@ const deleteMember = createRoute({
 
 export const routes = app
 	.openapi(getMembers, async (c) => {
-		const { rows, page } = await organizations.listMembers(
+		const { rows, page } = await listMembers(
 			c.get("operation"),
 			c.req.valid("param").organizationId,
 			c.req.valid("query")
@@ -84,7 +93,7 @@ export const routes = app
 	})
 	.openapi(putMember, async (c) => {
 		const p = c.req.valid("param");
-		await organizations.changeMember(
+		await changeMember(
 			c.get("operation"),
 			p.organizationId,
 			p.userId,
@@ -94,10 +103,6 @@ export const routes = app
 	})
 	.openapi(deleteMember, async (c) => {
 		const p = c.req.valid("param");
-		await organizations.removeMember(
-			c.get("operation"),
-			p.organizationId,
-			p.userId
-		);
+		await removeMember(c.get("operation"), p.organizationId, p.userId);
 		return c.json({ ok: true as const }, 200);
 	});

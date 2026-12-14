@@ -9,10 +9,11 @@ export function buildCommit(
 ): string | null {
 	const configured = env.STACK_COMMIT;
 	if (configured !== undefined && configured !== "") {
-		if (!COMMIT_SHA_PATTERN.test(configured))
+		if (!COMMIT_SHA_PATTERN.test(configured)) {
 			throw new Error(
 				`STACK_COMMIT must be a full 40-character commit SHA, got "${configured}".`
 			);
+		}
 		return configured;
 	}
 	try {

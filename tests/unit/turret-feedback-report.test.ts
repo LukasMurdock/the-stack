@@ -32,8 +32,9 @@ test("only web addresses from a reporter's browser become links", () => {
 		"not a url",
 		"",
 		null,
-	])
+	]) {
 		assert.equal(webUrl(unsafe), null);
+	}
 	assert.equal(reportArea("javascript:alert(1)"), null);
 	assert.deepEqual(linkParts("see javascript:alert(1) now"), [
 		{ text: "see javascript:alert(1) now" },

@@ -11,6 +11,9 @@ const readinessSchema = z.object({ ok: z.boolean(), email: z.unknown() });
 // Resolved by the Worker entry; readiness only checks a value is present.
 const BETTER_AUTH_SECRET = "readiness-secret-at-least-thirty-two-characters";
 
+// Readiness only checks that the binding exists; it evaluates nothing.
+const unusedFlagMethod = () => Promise.reject(new Error("not evaluated"));
+
 test("readiness requires the migrated database and never exposes database errors", async (t) => {
 	const f = productFixture();
 	t.after(() => f.sqlite.close());
@@ -121,22 +124,20 @@ test("readiness reports whether FLAGS is bound; without it defaults are served",
 		binding: "missing",
 		serving: "defaults",
 	});
-	// Readiness only checks that the binding exists; it evaluates nothing.
-	const unused = () => Promise.reject(new Error("not evaluated"));
 	assert.deepEqual(
 		await flagsStatus({
 			FLAGS: {
-				get: unused,
-				getValue: unused,
-				getDetails: unused,
-				getBooleanValue: unused,
-				getStringValue: unused,
-				getNumberValue: unused,
-				getObjectValue: unused,
-				getBooleanDetails: unused,
-				getStringDetails: unused,
-				getNumberDetails: unused,
-				getObjectDetails: unused,
+				get: unusedFlagMethod,
+				getValue: unusedFlagMethod,
+				getDetails: unusedFlagMethod,
+				getBooleanValue: unusedFlagMethod,
+				getStringValue: unusedFlagMethod,
+				getNumberValue: unusedFlagMethod,
+				getObjectValue: unusedFlagMethod,
+				getBooleanDetails: unusedFlagMethod,
+				getStringDetails: unusedFlagMethod,
+				getNumberDetails: unusedFlagMethod,
+				getObjectDetails: unusedFlagMethod,
 			},
 		}),
 		{ binding: "configured" }

@@ -1,8 +1,9 @@
-import { useEffect, type RefObject } from "react";
+import { useEffect } from "react";
+import type { RefObject } from "react";
 import { appName } from "../components/nav-items";
 
 export function documentTitle(heading: string | null | undefined) {
-	const page = heading?.replace(/\s+/g, " ").trim();
+	const page = heading?.replaceAll(/\s+/g, " ").trim();
 	return page && page !== appName ? `${page} · ${appName}` : appName;
 }
 
@@ -12,14 +13,18 @@ export function documentTitle(heading: string | null | undefined) {
 export function useDocumentTitle(root: RefObject<HTMLElement | null>) {
 	useEffect(() => {
 		const element = root.current;
-		if (!element) return;
+		if (!element) {
+			return;
+		}
 		let frame = 0;
 		const update = () => {
 			frame = 0;
 			const title = documentTitle(
 				element.querySelector("h1")?.textContent
 			);
-			if (document.title !== title) document.title = title;
+			if (document.title !== title) {
+				document.title = title;
+			}
 		};
 		update();
 		const observer = new MutationObserver(() => {

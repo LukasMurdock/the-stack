@@ -46,7 +46,7 @@ export async function turretInitReplaySession(input: {
 export async function turretUploadChunk(
 	input: UploadSession & {
 		seq: number;
-		events: unknown[];
+		events: Array<unknown>;
 		tsStart: number;
 		tsEnd: number;
 		signal?: AbortSignal;
@@ -58,8 +58,9 @@ export async function turretUploadChunk(
 		ts_start: input.tsStart,
 		ts_end: input.tsEnd,
 	};
-	if (jsonBytes(payload) > REPLAY_CHUNK_BYTES_MAX)
+	if (jsonBytes(payload) > REPLAY_CHUNK_BYTES_MAX) {
 		throw new Error("Replay chunk exceeds the upload byte limit.");
+	}
 	await jsonOrThrow(
 		await session.chunk.$post(
 			{

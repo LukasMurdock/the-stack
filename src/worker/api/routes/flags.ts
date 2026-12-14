@@ -47,10 +47,11 @@ export const routes = app.openapi(
 		const session = await createAuth(c.env, c.executionCtx).api.getSession({
 			headers: c.req.raw.headers,
 		});
-		if (!session?.user)
+		if (!session?.user) {
 			throw new ProductError("unauthorized", "Sign in to continue.");
+		}
 		const { organizationId } = c.req.valid("query");
-		if (organizationId !== undefined)
+		if (organizationId !== undefined) {
 			await requireMembership(
 				{
 					db: makeCoreDb(c.env.CORE_DB),
@@ -58,6 +59,7 @@ export const routes = app.openapi(
 				},
 				organizationId
 			);
+		}
 		const flags = await requestFlags({
 			binding: c.env.FLAGS,
 			subject: {

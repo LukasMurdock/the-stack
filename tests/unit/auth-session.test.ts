@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { after, before, mock, test } from "node:test";
 import {
 	isRedirect,
 	createRootRoute,
@@ -7,20 +7,34 @@ import {
 	createRouter,
 	createMemoryHistory,
 } from "@tanstack/react-router";
+import type { requireUser as RequireUser } from "../../src/react-app/auth";
 
-test("session failures propagate and signed-out redirects exclude URL secrets", async (t) => {
-	let response = Response.json(
+let currentResponse = Response.json(
+	{ message: "Session unavailable" },
+	{ status: 503 }
+);
+let requireUser: typeof RequireUser;
+
+before(async () => {
+	// Better Auth captures fetch when its client is created. Mock the HTTP boundary
+	// before importing the real client, rather than replacing its dynamic proxy.
+	mock.method(globalThis, "fetch", async () => currentResponse.clone());
+	({ requireUser } = await import("../../src/react-app/auth"));
+});
+
+after(() => {
+	mock.restoreAll();
+});
+
+test("session failures propagate and signed-out redirects exclude URL secrets", async () => {
+	currentResponse = Response.json(
 		{ message: "Session unavailable" },
 		{ status: 503 }
 	);
-	// Better Auth captures fetch when its client is created. Mock the HTTP boundary
-	// before importing the real client, rather than replacing its dynamic proxy.
-	t.mock.method(globalThis, "fetch", async () => response.clone());
 	const root = createRootRoute();
 	const routeTree = root.addChildren([
 		createRoute({ getParentRoute: () => root, path: "/organizations" }),
 	]);
-	const { requireUser } = await import("../../src/react-app/auth");
 	await assert.rejects(
 		() =>
 			requireUser({
@@ -28,7 +42,7 @@ test("session failures propagate and signed-out redirects exclude URL secrets", 
 			}),
 		/Session unavailable/
 	);
-	response = Response.json(null);
+	currentResponse = Response.json(null);
 
 	for (const basepath of ["/app", "/workspace", "/"]) {
 		const mount = basepath === "/" ? "" : basepath;
@@ -46,7 +60,7 @@ test("session failures propagate and signed-out redirects exclude URL secrets", 
 		});
 		await assert.rejects(
 			() => requireUser({ location }),
-			(error: unknown) => {
+			(error) => {
 				assert.ok(isRedirect(error));
 				assert.equal(error.options.to, "/login");
 				assert.deepEqual(error.options.search, {

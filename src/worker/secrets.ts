@@ -8,12 +8,13 @@
 // request, no state outlives a request, and the cost is one Store read per
 // declared secret (a fixed handful, read concurrently) on API requests only.
 
+import { z } from "zod";
 import {
 	SECRET_NAMES,
 	SECRET_VALUE_BYTES_MAX,
-	type SecretName,
 	workerSecrets,
 } from "../contracts/secrets";
+import type { SecretName } from "../contracts/secrets";
 
 export type SecretSource = string | SecretsStoreSecret;
 
@@ -41,27 +42,39 @@ export class MissingSecretError extends Error {
 // emptied .env line behaves like a removed one.
 export function parseSecretValue(name: SecretName, value: string): SecretState {
 	const trimmed = value.trim();
-	if (trimmed === "") return { kind: "absent" };
-	if (new TextEncoder().encode(value).byteLength > SECRET_VALUE_BYTES_MAX)
+	if (trimmed === "") {
+		return { kind: "absent" };
+	}
+	if (new TextEncoder().encode(value).byteLength > SECRET_VALUE_BYTES_MAX) {
 		return {
 			kind: "invalid",
 			reason: `longer than ${SECRET_VALUE_BYTES_MAX} bytes`,
 		};
+	}
 	const { lengthMin } = workerSecrets[name];
-	if (value.length < lengthMin)
+	if (value.length < lengthMin) {
 		return {
 			kind: "invalid",
 			reason: `shorter than ${lengthMin} characters`,
 		};
+	}
 	return { kind: "present", value };
+}
+
+function isSecretString(source: SecretSource): source is string {
+	return z.string().safeParse(source).success;
 }
 
 async function readSource(
 	name: SecretName,
 	source: SecretSource | undefined
 ): Promise<SecretState> {
-	if (source === undefined) return { kind: "absent" };
-	if (typeof source === "string") return parseSecretValue(name, source);
+	if (source === undefined) {
+		return { kind: "absent" };
+	}
+	if (isSecretString(source)) {
+		return parseSecretValue(name, source);
+	}
 	let value: unknown;
 	try {
 		value = await source.get();
@@ -73,9 +86,11 @@ async function readSource(
 			reason: error instanceof Error ? error.message : String(error),
 		};
 	}
-	if (typeof value !== "string")
+	const parsed = z.string().safeParse(value);
+	if (!parsed.success) {
 		return { kind: "invalid", reason: "the binding returned no string" };
-	return parseSecretValue(name, value);
+	}
+	return parseSecretValue(name, parsed.data);
 }
 
 // Every declared secret's state. Never includes a value in a reason.
@@ -106,6 +121,7 @@ export async function resolveSecrets(
 				break;
 			case "invalid":
 			case "unreadable":
+				// oxlint-disable-next-line no-console -- structured secret unavailability event observed by Cloudflare logs and tests
 				console.error({
 					action: "secrets.unavailable",
 					secret: name,
@@ -126,14 +142,16 @@ export function requireSecret(
 	name: SecretName
 ): string {
 	const value = secrets[name];
-	if (value === undefined) throw new MissingSecretError(name);
+	if (value === undefined) {
+		throw new MissingSecretError(name);
+	}
 	return value;
 }
 
 // Required secrets this request has no valid value for.
 export function missingRequiredSecrets(
 	secrets: ResolvedSecrets
-): readonly SecretName[] {
+): ReadonlyArray<SecretName> {
 	return SECRET_NAMES.filter(
 		(name) =>
 			workerSecrets[name].requirement === "required" &&
@@ -147,11 +165,16 @@ export function withResolvedSecrets<Env extends SecretSources>(
 	env: Env,
 	secrets: ResolvedSecrets
 ): Omit<Env, SecretName> & ResolvedSecrets {
-	const copy: Record<string, unknown> = { ...env };
-	for (const name of SECRET_NAMES) delete copy[name];
-	// SAFETY: copy is env without the secret names, which are then added back
-	// as resolved strings; every other key keeps its original type.
-	return { ...(copy as Omit<Env, SecretName>), ...secrets };
+	const {
+		BETTER_AUTH_SECRET: _betterAuthSecret,
+		BOOTSTRAP_SECRET: _bootstrapSecret,
+		GOOGLE_CLIENT_ID: _googleClientId,
+		GOOGLE_CLIENT_SECRET: _googleClientSecret,
+		RESEND_API_KEY: _resendApiKey,
+		TURRET_SIGNING_KEY: _turretSigningKey,
+		...rest
+	} = env;
+	return { ...rest, ...secrets };
 }
 
 function assertNever(value: never): never {

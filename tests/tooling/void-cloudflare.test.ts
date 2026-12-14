@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import type { SpawnSyncReturns } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import test from "node:test";
+import test, { before, describe } from "node:test";
 import { pathToFileURL } from "node:url";
 import {
 	CHUNK_COUNT_MAX,
@@ -63,12 +64,13 @@ test("rejects malformed export statements", () => {
 		"export default foo;",
 		'export * from "./x.mjs";',
 		"export const a = 1;",
-	])
+	]) {
 		assert.throws(
 			() => parse(line),
 			/chunk\.mjs: (unrecognized export statement|malformed export specifier)/,
 			line
 		);
+	}
 	const tooMany = Array.from(
 		{ length: EXPORT_SPECIFIERS_MAX + 1 },
 		(_, i) => `n${i} as k${i}`
@@ -127,8 +129,9 @@ function fakeVoid(
 	mkdirSync(path.join(root, "dist"));
 	writeFileSync(path.join(root, "package.json"), JSON.stringify({ version }));
 	writeFileSync(path.join(root, "dist", "index.mjs"), "export {};\n");
-	for (const [fileName, source] of Object.entries(chunks))
+	for (const [fileName, source] of Object.entries(chunks)) {
 		writeFileSync(path.join(root, "dist", fileName), source);
+	}
 	return pathToFileURL(path.join(root, "dist", "index.mjs")).href;
 }
 
@@ -224,59 +227,73 @@ test("bounds the chunk scan", (t) => {
 });
 
 // The pinned package, through a separate process as deploy loads it.
-test("the installed Void is validated and exposes every internal", () => {
-	const result = spawnSync(
-		process.execPath,
-		[
-			"--input-type=module",
-			"-e",
-			`import { loadVoidProvisioning } from "./scripts/lib/void-cloudflare.ts";
+describe("installed Void package", () => {
+	let provisioningResult: SpawnSyncReturns<string> | undefined;
+	let deployInternalsResult: SpawnSyncReturns<string> | undefined;
+
+	before(() => {
+		provisioningResult = spawnSync(
+			process.execPath,
+			[
+				"--input-type=module",
+				"-e",
+				`import { loadVoidProvisioning } from "./scripts/lib/void-cloudflare.ts";
 const sdk = await loadVoidProvisioning();
 console.log(JSON.stringify(Object.fromEntries(Object.entries(sdk).map(([k, v]) => [k, typeof v === "function" ? "function" : v]))));`,
-		],
-		{ encoding: "utf8" }
-	);
-	assert.equal(result.status, 0, result.stderr);
-	const loaded: unknown = JSON.parse(result.stdout);
-	assert.deepEqual(loaded, {
-		version: validatedVersion,
-		provisionCloudflareResources: "function",
-		materializeCloudflareConfig: "function",
-		persistCloudflareConfig: "function",
-	});
-});
-
-// pnpm check:deploy repeats `void deploy`'s artifact steps with these.
-test("the installed Void exposes every deploy-artifact internal", () => {
-	const result = spawnSync(
-		process.execPath,
-		[
-			"--input-type=module",
-			"-e",
-			`import { loadVoidDeployInternals } from "./scripts/lib/void-cloudflare.ts";
+			],
+			{ encoding: "utf8" }
+		);
+		deployInternalsResult = spawnSync(
+			process.execPath,
+			[
+				"--input-type=module",
+				"-e",
+				`import { loadVoidDeployInternals } from "./scripts/lib/void-cloudflare.ts";
 const sdk = await loadVoidDeployInternals();
 console.log(JSON.stringify(Object.fromEntries(Object.entries(sdk).map(([k, v]) => [k, typeof v]))));`,
-		],
-		{ encoding: "utf8" }
-	);
-	assert.equal(result.status, 0, result.stderr);
-	const loaded: unknown = JSON.parse(result.stdout);
-	assert.deepEqual(loaded, {
-		version: "string",
-		readConfig: "function",
-		detectFramework: "function",
-		analyzeApplicationSync: "function",
-		collectRevalidate: "function",
-		hasRevalidate: "function",
-		selectNativeVersionMetadataBinding: "function",
-		generateDeployWrapperIfNeeded: "function",
-		prepareCfFrameworkBuildOutput: "function",
-		scrubWranglerAuthCredentials: "function",
-		materializeCloudflareConfig: "function",
-		parseRootWranglerConfig: "function",
-		writeCloudflareFrameworkDeployConfig: "function",
-		readBuildOutput: "function",
-		getWorkerBundleDir: "function",
-		frameworkPresets: "object",
+			],
+			{ encoding: "utf8" }
+		);
+	});
+
+	test("the installed Void is validated and exposes every internal", () => {
+		assert.ok(provisioningResult);
+		assert.equal(provisioningResult.status, 0, provisioningResult.stderr);
+		const loaded: unknown = JSON.parse(provisioningResult.stdout);
+		assert.deepEqual(loaded, {
+			version: validatedVersion,
+			provisionCloudflareResources: "function",
+			materializeCloudflareConfig: "function",
+			persistCloudflareConfig: "function",
+		});
+	});
+
+	// pnpm check:deploy repeats `void deploy`'s artifact steps with these.
+	test("the installed Void exposes every deploy-artifact internal", () => {
+		assert.ok(deployInternalsResult);
+		assert.equal(
+			deployInternalsResult.status,
+			0,
+			deployInternalsResult.stderr
+		);
+		const loaded: unknown = JSON.parse(deployInternalsResult.stdout);
+		assert.deepEqual(loaded, {
+			version: "string",
+			readConfig: "function",
+			detectFramework: "function",
+			analyzeApplicationSync: "function",
+			collectRevalidate: "function",
+			hasRevalidate: "function",
+			selectNativeVersionMetadataBinding: "function",
+			generateDeployWrapperIfNeeded: "function",
+			prepareCfFrameworkBuildOutput: "function",
+			scrubWranglerAuthCredentials: "function",
+			materializeCloudflareConfig: "function",
+			parseRootWranglerConfig: "function",
+			writeCloudflareFrameworkDeployConfig: "function",
+			readBuildOutput: "function",
+			getWorkerBundleDir: "function",
+			frameworkPresets: "object",
+		});
 	});
 });

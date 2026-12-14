@@ -31,6 +31,37 @@ export const tokens = {
   "color.light.tone.working-foreground": "oklch(0.45 0.15 255)",
 } as const;
 
+export const cssVarNames = {
+  "color.dark.background": "--color-dark-background",
+  "color.dark.foreground": "--color-dark-foreground",
+  "color.dark.primary": "--color-dark-primary",
+  "color.dark.primary-foreground": "--color-dark-primary-foreground",
+  "color.dark.tone.done": "--color-dark-tone-done",
+  "color.dark.tone.done-foreground": "--color-dark-tone-done-foreground",
+  "color.dark.tone.neutral": "--color-dark-tone-neutral",
+  "color.dark.tone.neutral-foreground": "--color-dark-tone-neutral-foreground",
+  "color.dark.tone.stopped": "--color-dark-tone-stopped",
+  "color.dark.tone.stopped-foreground": "--color-dark-tone-stopped-foreground",
+  "color.dark.tone.waiting": "--color-dark-tone-waiting",
+  "color.dark.tone.waiting-foreground": "--color-dark-tone-waiting-foreground",
+  "color.dark.tone.working": "--color-dark-tone-working",
+  "color.dark.tone.working-foreground": "--color-dark-tone-working-foreground",
+  "color.light.background": "--color-light-background",
+  "color.light.foreground": "--color-light-foreground",
+  "color.light.primary": "--color-light-primary",
+  "color.light.primary-foreground": "--color-light-primary-foreground",
+  "color.light.tone.done": "--color-light-tone-done",
+  "color.light.tone.done-foreground": "--color-light-tone-done-foreground",
+  "color.light.tone.neutral": "--color-light-tone-neutral",
+  "color.light.tone.neutral-foreground": "--color-light-tone-neutral-foreground",
+  "color.light.tone.stopped": "--color-light-tone-stopped",
+  "color.light.tone.stopped-foreground": "--color-light-tone-stopped-foreground",
+  "color.light.tone.waiting": "--color-light-tone-waiting",
+  "color.light.tone.waiting-foreground": "--color-light-tone-waiting-foreground",
+  "color.light.tone.working": "--color-light-tone-working",
+  "color.light.tone.working-foreground": "--color-light-tone-working-foreground",
+} as const;
+
 export const cssVars = {
   "color.dark.background": "var(--color-dark-background)",
   "color.dark.foreground": "var(--color-dark-foreground)",
@@ -63,4 +94,9 @@ export const cssVars = {
 } as const;
 
 export type TokenName = keyof typeof tokens;
+export type CssVarName = (typeof cssVarNames)[TokenName];
 export type CssVar = (typeof cssVars)[TokenName];
+
+export function cssVar<K extends TokenName>(token: K): (typeof cssVars)[K] {
+  return cssVars[token];
+}

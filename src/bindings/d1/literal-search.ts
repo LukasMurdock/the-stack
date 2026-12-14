@@ -1,4 +1,5 @@
-import { sql, type SQLWrapper } from "drizzle-orm";
+import { sql } from "drizzle-orm";
+import type { SQLWrapper } from "drizzle-orm";
 
 // Case-insensitive literal substring match. instr() treats input as plain text,
 // and D1 rejects LIKE patterns over 50 bytes, so user input never becomes one.

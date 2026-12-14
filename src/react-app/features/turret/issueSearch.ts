@@ -1,9 +1,11 @@
 import { z } from "zod";
 import { timeRangeSearchSchema } from "./timeRange";
-import {
+import type {
 	turretIssuePrioritySchema,
-	turretIssueSortSchema,
 	turretIssueStatusSchema,
+} from "../../../contracts/turret";
+import {
+	turretIssueSortSchema,
 	turretIssueViewSchema,
 } from "../../../contracts/turret";
 import {
@@ -44,9 +46,13 @@ export const issuePriorityLabels = {
 
 // Describes window occurrences relative to the preceding equal-length window.
 export function formatOccurrenceChange(current: number, previous: number) {
-	if (previous === 0) return current === 0 ? "none" : "none before";
+	if (previous === 0) {
+		return current === 0 ? "none" : "none before";
+	}
 	const change = Math.round(((current - previous) / previous) * 100);
-	if (change === 0) return "no change";
+	if (change === 0) {
+		return "no change";
+	}
 	return `${change > 0 ? "+" : "−"}${Math.abs(change)}%`;
 }
 

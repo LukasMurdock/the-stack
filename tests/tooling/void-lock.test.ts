@@ -9,6 +9,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { z } from "zod";
 import {
 	loadVoidDeployInternals,
 	loadVoidProvisioning,
@@ -18,8 +19,8 @@ import {
 	normalizedVoidLock,
 	normalizeVoidLock,
 	parseVoidLock,
-	type VoidLock,
 } from "../../scripts/lib/void-lock.ts";
+import type { VoidLock } from "../../scripts/lib/void-lock.ts";
 
 const authored = {
 	name: "app",
@@ -102,11 +103,28 @@ function temporaryProject(t: test.TestContext): string {
 	return root;
 }
 
-const materialized = (root: string): Record<string, unknown> =>
-	JSON.parse(
-		readFileSync(path.join(root, ".void-wrangler.jsonc"), "utf8").replace(
-			/^\/\/.*\n/gm,
-			""
+const materializedConfigSchema = z.looseObject({
+	main: z.string().optional(),
+	assets: z.object({ binding: z.string(), directory: z.string() }).optional(),
+	d1_databases: z
+		.array(
+			z.looseObject({
+				binding: z.string(),
+				database_name: z.string(),
+				migrations_dir: z.string(),
+				database_id: z.string().optional(),
+			})
+		)
+		.optional(),
+});
+
+const materialized = (root: string) =>
+	materializedConfigSchema.parse(
+		JSON.parse(
+			readFileSync(
+				path.join(root, ".void-wrangler.jsonc"),
+				"utf8"
+			).replaceAll(/^\/\/.*\n/gm, "")
 		)
 	);
 

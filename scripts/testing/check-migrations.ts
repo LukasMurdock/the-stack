@@ -67,7 +67,7 @@ const recordedChecksums = checksumLedgerSchema.parse(
 // applied before the expand-only `contract` rule existed; grandfather only
 // those exact recorded files while enforcing expand-only on every new one.
 const contractAllow: Array<Rule> = ["contract"];
-const allowed: Record<string, Array<Rule>> = {
+const allowed = {
 	...Object.fromEntries(
 		Object.keys(recordedChecksums).map((migrationName) => [
 			migrationName,
@@ -85,7 +85,7 @@ const allowed: Record<string, Array<Rule>> = {
 		"contract",
 	],
 	"turret/0003_sturdy_scorpion.sql": ["foreign-keys-off", "contract"],
-};
+} satisfies Record<string, Array<Rule>>;
 
 const allMigrations: Array<Migration> = [];
 const problems = (["core", "turret"] as const).flatMap((name) => {

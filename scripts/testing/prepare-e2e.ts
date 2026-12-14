@@ -21,12 +21,12 @@ import { featureFlags } from "../../src/contracts/feature-flags.ts";
 import { flagStoreAt, runWrangler, syncFlags } from "../lib/flagship.ts";
 import { seedLocalSecrets } from "../lib/secrets-store.ts";
 import {
-	type Command,
 	isEntryPoint,
 	parseCommandLine,
 	runCli,
 	UsageError,
 } from "../lib/cli.ts";
+import type { Command } from "../lib/cli.ts";
 import {
 	buildFingerprint,
 	e2ePaths,
@@ -53,15 +53,18 @@ export type PrepareE2EOptions = {
 };
 
 export function parsePrepareE2EOptions(
-	argv: readonly string[],
+	argv: ReadonlyArray<string>,
 	env: Readonly<Record<string, string | undefined>>
 ): Command<PrepareE2EOptions> {
 	const { values, positionals } = parseCommandLine(argv, {
 		help: { type: "boolean", short: "h" },
 	});
-	if (values.help === true) return { kind: "help" };
-	if (positionals.length > 0)
+	if (values.help === true) {
+		return { kind: "help" };
+	}
+	if (positionals.length > 0) {
 		throw new UsageError(`Unexpected argument: ${positionals.join(" ")}.`);
+	}
 	let port: number;
 	try {
 		port = e2ePortFromEnv(env);
@@ -71,10 +74,11 @@ export function parsePrepareE2EOptions(
 		);
 	}
 	const rebuild = env.STACK_E2E_REBUILD ?? "";
-	if (rebuild !== "" && rebuild !== "0" && rebuild !== "1")
+	if (rebuild !== "" && rebuild !== "0" && rebuild !== "1") {
 		throw new UsageError(
 			`STACK_E2E_REBUILD must be 1 or unset, got "${rebuild}".`
 		);
+	}
 	return { kind: "run", options: { port, rebuild: rebuild === "1" } };
 }
 
@@ -130,7 +134,7 @@ function writeWorkerConfig(port: number, paths: E2EPaths): string {
 }
 
 function migrate(paths: E2EPaths): void {
-	for (const binding of ["CORE_DB", "TURRET_DB"])
+	for (const binding of ["CORE_DB", "TURRET_DB"]) {
 		execFileSync(
 			"pnpm",
 			[
@@ -148,6 +152,7 @@ function migrate(paths: E2EPaths): void {
 			],
 			{ stdio: "inherit" }
 		);
+	}
 }
 
 // Returns whether this file was CORE_DB (the one with auth tables).
@@ -157,7 +162,9 @@ function seedUsers(file: string, passwordHash: string): boolean {
 		const authTable = db
 			.prepare("select name from sqlite_master where name = 'auth_user'")
 			.get();
-		if (authTable === undefined) return false;
+		if (authTable === undefined) {
+			return false;
+		}
 		for (const id of FIXTURE_PERSONAS) {
 			db.prepare(
 				"insert into auth_user (id, name, email, email_verified, role) values (?, ?, ?, 1, ?)"
@@ -215,10 +222,14 @@ async function prepareState(
 		encoding: "utf8",
 	}).filter((name) => name.endsWith(".sqlite"));
 	let seeded = false;
-	for (const name of sqliteFiles)
-		if (seedUsers(path.join(paths.state, name), passwordHash))
+	for (const name of sqliteFiles) {
+		if (seedUsers(path.join(paths.state, name), passwordHash)) {
 			seeded = true;
-	if (!seeded) throw new Error("Browser fixture CORE_DB was not found.");
+		}
+	}
+	if (!seeded) {
+		throw new Error("Browser fixture CORE_DB was not found.");
+	}
 	seedSecrets(paths);
 	// Every run starts with each declared flag at its registry default;
 	// a spec turns one on with `pnpm flags on <key> --e2e`.
@@ -278,9 +289,10 @@ export async function prepareE2E(options: PrepareE2EOptions): Promise<void> {
 	);
 }
 
-if (isEntryPoint(import.meta.url))
+if (isEntryPoint(import.meta.url)) {
 	await runCli({
 		usage: PREPARE_E2E_USAGE,
 		parse: () => parsePrepareE2EOptions(process.argv.slice(2), process.env),
 		run: prepareE2E,
 	});
+}

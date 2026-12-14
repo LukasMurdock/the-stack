@@ -43,7 +43,7 @@ pnpm test
 pnpm run format:check
 ```
 
-`pnpm run lint` uses Oxlint with `.oxlintrc.json`. For necessary type assertions,
+`pnpm run lint` uses Oxlint with `oxlint.config.ts`. For necessary type assertions,
 add a nearby `// SAFETY:` comment explaining why the asserted type is valid.
 `pnpm test` runs the behavior tests without rebuilding or generating files.
 Before adding tests, follow [the test portfolio constraints](tests/AGENTS.md):

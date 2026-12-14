@@ -36,5 +36,5 @@ execFileSync(
 const filename = "worker-configuration.d.ts";
 writeFileSync(
 	filename,
-	readFileSync(filename, "utf8").replace(/[\t ]+$/gm, "")
+	readFileSync(filename, "utf8").replaceAll(/[\t ]+$/gm, "")
 );

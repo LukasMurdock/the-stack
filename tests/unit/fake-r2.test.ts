@@ -38,7 +38,9 @@ test("conditional writes and reads follow R2 etag rules", async () => {
 
 test("list pages by prefix and cursor within R2's limit", async () => {
 	const bucket = new FakeR2Bucket();
-	for (const key of ["p/2", "p/1", "p/3", "q/1"]) await bucket.put(key, "");
+	for (const key of ["p/2", "p/1", "p/3", "q/1"]) {
+		await bucket.put(key, "");
+	}
 	const first = await bucket.list({ prefix: "p/", limit: 2 });
 	assert.deepEqual(
 		first.objects.map((object) => object.key),
@@ -51,14 +53,17 @@ test("list pages by prefix and cursor within R2's limit", async () => {
 		["p/3"]
 	);
 	assert.equal(rest.truncated, false);
-	for (const limit of [0, R2_LIST_LIMIT_MAX + 1, 1.5])
+	for (const limit of [0, R2_LIST_LIMIT_MAX + 1, 1.5]) {
 		await assert.rejects(bucket.list({ limit }), RangeError);
+	}
 	await bucket.list({ limit: R2_LIST_LIMIT_MAX });
 });
 
 test("delete is idempotent, bounded, and stops at an injected failure", async () => {
 	const bucket = new FakeR2Bucket((key) => {
-		if (key === "b") throw new Error("R2 unavailable");
+		if (key === "b") {
+			throw new Error("R2 unavailable");
+		}
 	});
 	await bucket.put("a", "");
 	await bucket.put("b", "");
@@ -70,7 +75,6 @@ test("delete is idempotent, bounded, and stops at an injected failure", async ()
 	const keys = Array.from({ length: R2_DELETE_KEYS_MAX + 1 }, String);
 	// oxlint-disable-next-line drizzle/enforce-delete-with-where -- An R2 bucket, not a Drizzle table.
 	await assert.rejects(bucket.delete(keys), RangeError);
-	// oxlint-disable-next-line drizzle/enforce-delete-with-where -- An R2 bucket, not a Drizzle table.
 	await new FakeR2Bucket().delete(keys.slice(0, R2_DELETE_KEYS_MAX));
 });
 

@@ -10,7 +10,7 @@ import type { TurretRequestBreadcrumb, TurretRequestSpan } from "../queries";
 export function RequestBreadcrumbRow(props: {
 	breadcrumb: TurretRequestBreadcrumb;
 	ts: number;
-	spans: TurretRequestSpan[];
+	spans: Array<TurretRequestSpan>;
 	// Omit to render the request without replay controls.
 	replay?: { ready: boolean; onJump: (ts: number) => void };
 }) {

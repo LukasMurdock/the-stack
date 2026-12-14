@@ -3,14 +3,23 @@ import { passwordSchema } from "../contracts/auth";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { makeCoreDb } from "../bindings/d1/core/db";
-import * as schema from "../bindings/d1/core/schema";
+import {
+	auth_account,
+	auth_accountRelations,
+	auth_session,
+	auth_sessionRelations,
+	auth_user,
+	auth_userRelations,
+	auth_verification,
+} from "../bindings/d1/core/schema";
 import { openAPI, haveIBeenPwned, admin, bearer } from "better-auth/plugins";
 import { sendAuthEmail } from "./email/auth-email";
 import type { EmailEnvironment } from "./email/send-email";
 import { createAuthStorage } from "./auth-storage";
 import { isSelfSignUpEnabled } from "./auth-signup-mode";
 import type { ObservabilityContext } from "./observability/tracing";
-import { requireSecret, type ResolvedSecrets } from "./secrets";
+import { requireSecret } from "./secrets";
+import type { ResolvedSecrets } from "./secrets";
 
 // Secrets arrive resolved to strings by the Worker entry (./secrets.ts).
 type AuthEnv = Env &
@@ -23,7 +32,9 @@ type AuthEnv = Env &
 export function configuredGoogleProvider(
 	env: Pick<AuthEnv, "GOOGLE_CLIENT_ID" | "GOOGLE_CLIENT_SECRET">
 ) {
-	if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) return undefined;
+	if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) {
+		return undefined;
+	}
 	return {
 		clientId: env.GOOGLE_CLIENT_ID,
 		clientSecret: env.GOOGLE_CLIENT_SECRET,
@@ -59,11 +70,17 @@ function createAuth(
 		database: drizzleAdapter(makeCoreDb(env.CORE_DB), {
 			provider: "sqlite",
 			schema: {
-				...schema,
-				user: schema.auth_user,
-				session: schema.auth_session,
-				account: schema.auth_account,
-				verification: schema.auth_verification,
+				auth_user,
+				auth_session,
+				auth_account,
+				auth_verification,
+				auth_userRelations,
+				auth_sessionRelations,
+				auth_accountRelations,
+				user: auth_user,
+				session: auth_session,
+				account: auth_account,
+				verification: auth_verification,
 			},
 		}),
 		secondaryStorage: createAuthStorage(env.CORE_DB),

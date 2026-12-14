@@ -9,7 +9,7 @@ export const permissionRoles = {
 	read: memberRoleSchema.options,
 	edit: ["owner", "editor"],
 	manage: ["owner"],
-} satisfies Record<string, MemberRole[]>;
+} satisfies Record<string, Array<MemberRole>>;
 export type OrganizationPermission = keyof typeof permissionRoles;
 
 export function can(role: MemberRole, permission: OrganizationPermission) {

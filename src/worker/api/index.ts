@@ -54,7 +54,7 @@ const apiRoutes = api
 	.route("/", internalTurretOutcomesRoutes)
 	.route("/", internalTurretFeedbackRoutes);
 
-type OpenApiDoc = { paths?: Record<string, unknown> };
+type OpenApiDoc = ReturnType<typeof api.getOpenAPIDocument>;
 
 function filterOpenApiForNonAdmin(doc: OpenApiDoc): OpenApiDoc {
 	const next: OpenApiDoc = doc;

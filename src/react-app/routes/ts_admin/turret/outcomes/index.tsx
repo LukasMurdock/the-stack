@@ -18,8 +18,8 @@ import { turretListPageDefaults } from "@/contracts/turret-pagination";
 import {
 	turretOutcomeStatusSchema,
 	turretWorkflowLabels,
-	type TurretOutcomeStatus,
 } from "@/contracts/turret-outcomes";
+import type { TurretOutcomeStatus } from "@/contracts/turret-outcomes";
 
 import { REPLAY_LEAD_MS } from "../../../../features/turret/investigation/timeline";
 import {
@@ -51,9 +51,114 @@ function attemptMoment(attempt: {
 	succeededAt: number | null;
 	lastEventAt: number;
 }) {
-	if (attempt.status === "succeeded" && attempt.succeededAt !== null)
+	if (attempt.status === "succeeded" && attempt.succeededAt !== null) {
 		return attempt.succeededAt;
+	}
 	return attempt.lastFailureAt ?? attempt.lastEventAt;
+}
+
+function OutcomesWorkflowsBody(props: {
+	isLoading: boolean;
+	isError: boolean;
+	workflows: Array<{
+		workflow: keyof typeof turretWorkflowLabels;
+		attempts: number;
+		succeeded: number;
+		succeededAfterFailure: number;
+		failed: number;
+		abandoned: number;
+		inProgress: number;
+		reasons: Array<{ reason: string; attempts: number }>;
+	}>;
+	selectedWorkflow: keyof typeof turretWorkflowLabels;
+	onSelectWorkflow: (workflow: keyof typeof turretWorkflowLabels) => void;
+}) {
+	if (props.isLoading) {
+		return <div className="text-sm text-muted-foreground">Loading…</div>;
+	}
+	if (props.isError) {
+		return (
+			<div className="text-sm text-destructive">
+				Failed to load outcomes.
+			</div>
+		);
+	}
+	return (
+		<Table>
+			<TableHeader>
+				<TableRow>
+					<TableHead>Workflow</TableHead>
+					<TableHead className="text-right">Attempts</TableHead>
+					<TableHead className="text-right">Success rate</TableHead>
+					<TableHead className="text-right">Succeeded</TableHead>
+					<TableHead className="text-right">Failed</TableHead>
+					<TableHead className="text-right">Abandoned</TableHead>
+					<TableHead className="text-right">In progress</TableHead>
+					<TableHead>Top failure reasons</TableHead>
+				</TableRow>
+			</TableHeader>
+			<TableBody>
+				{props.workflows.map((w) => (
+					<TableRow
+						key={w.workflow}
+						data-state={
+							w.workflow === props.selectedWorkflow
+								? "selected"
+								: undefined
+						}
+						className="cursor-pointer"
+						onClick={() => props.onSelectWorkflow(w.workflow)}
+					>
+						<TableCell className="font-medium">
+							{turretWorkflowLabels[w.workflow]}
+							<div className="font-mono text-xs text-muted-foreground">
+								{w.workflow}
+							</div>
+						</TableCell>
+						<TableCell className="text-right tabular-nums">
+							{w.attempts.toLocaleString()}
+						</TableCell>
+						<TableCell className="text-right tabular-nums">
+							{formatRate(successRate(w))}
+						</TableCell>
+						<TableCell className="text-right tabular-nums">
+							{w.succeeded.toLocaleString()}
+							{w.succeededAfterFailure > 0 ? (
+								<div className="text-xs text-muted-foreground">
+									{w.succeededAfterFailure.toLocaleString()}{" "}
+									after a failure
+								</div>
+							) : null}
+						</TableCell>
+						<TableCell className="text-right tabular-nums">
+							{w.failed.toLocaleString()}
+						</TableCell>
+						<TableCell className="text-right tabular-nums">
+							{w.abandoned.toLocaleString()}
+						</TableCell>
+						<TableCell className="text-right tabular-nums">
+							{w.inProgress.toLocaleString()}
+						</TableCell>
+						<TableCell>
+							<div className="flex flex-wrap gap-1">
+								{w.reasons.length === 0 ? (
+									<span className="text-xs text-muted-foreground">
+										—
+									</span>
+								) : (
+									w.reasons.map((r) => (
+										<Badge key={r.reason} variant="outline">
+											{r.reason} · {r.attempts}
+										</Badge>
+									))
+								)}
+							</div>
+						</TableCell>
+					</TableRow>
+				))}
+			</TableBody>
+		</Table>
+	);
 }
 
 function TurretOutcomesPage() {
@@ -75,7 +180,7 @@ function TurretOutcomesPage() {
 	);
 
 	function update(next: Partial<typeof search>) {
-		navigate({
+		void navigate({
 			to: "/ts_admin/turret/outcomes",
 			search: { ...search, offset: 0, ...next },
 		});
@@ -94,7 +199,7 @@ function TurretOutcomesPage() {
 					<p className="text-sm text-muted-foreground">
 						Whether people complete key workflows, including
 						failures that never raise an error. An attempt that
-						doesn't succeed counts as failed or abandoned after{" "}
+						doesn&apos;t succeed counts as failed or abandoned after{" "}
 						{idleMinutes} minutes without activity.
 					</p>
 				</div>
@@ -119,114 +224,13 @@ function TurretOutcomesPage() {
 					<CardTitle>Workflows</CardTitle>
 				</CardHeader>
 				<CardContent>
-					{summaryQuery.isLoading ? (
-						<div className="text-sm text-muted-foreground">
-							Loading…
-						</div>
-					) : summaryQuery.isError ? (
-						<div className="text-sm text-destructive">
-							Failed to load outcomes.
-						</div>
-					) : (
-						<Table>
-							<TableHeader>
-								<TableRow>
-									<TableHead>Workflow</TableHead>
-									<TableHead className="text-right">
-										Attempts
-									</TableHead>
-									<TableHead className="text-right">
-										Success rate
-									</TableHead>
-									<TableHead className="text-right">
-										Succeeded
-									</TableHead>
-									<TableHead className="text-right">
-										Failed
-									</TableHead>
-									<TableHead className="text-right">
-										Abandoned
-									</TableHead>
-									<TableHead className="text-right">
-										In progress
-									</TableHead>
-									<TableHead>Top failure reasons</TableHead>
-								</TableRow>
-							</TableHeader>
-							<TableBody>
-								{(summaryQuery.data?.workflows ?? []).map(
-									(w) => (
-										<TableRow
-											key={w.workflow}
-											data-state={
-												w.workflow === search.workflow
-													? "selected"
-													: undefined
-											}
-											className="cursor-pointer"
-											onClick={() =>
-												update({ workflow: w.workflow })
-											}
-										>
-											<TableCell className="font-medium">
-												{
-													turretWorkflowLabels[
-														w.workflow
-													]
-												}
-												<div className="font-mono text-xs text-muted-foreground">
-													{w.workflow}
-												</div>
-											</TableCell>
-											<TableCell className="text-right tabular-nums">
-												{w.attempts.toLocaleString()}
-											</TableCell>
-											<TableCell className="text-right tabular-nums">
-												{formatRate(successRate(w))}
-											</TableCell>
-											<TableCell className="text-right tabular-nums">
-												{w.succeeded.toLocaleString()}
-												{w.succeededAfterFailure > 0 ? (
-													<div className="text-xs text-muted-foreground">
-														{w.succeededAfterFailure.toLocaleString()}{" "}
-														after a failure
-													</div>
-												) : null}
-											</TableCell>
-											<TableCell className="text-right tabular-nums">
-												{w.failed.toLocaleString()}
-											</TableCell>
-											<TableCell className="text-right tabular-nums">
-												{w.abandoned.toLocaleString()}
-											</TableCell>
-											<TableCell className="text-right tabular-nums">
-												{w.inProgress.toLocaleString()}
-											</TableCell>
-											<TableCell>
-												<div className="flex flex-wrap gap-1">
-													{w.reasons.length === 0 ? (
-														<span className="text-xs text-muted-foreground">
-															—
-														</span>
-													) : (
-														w.reasons.map((r) => (
-															<Badge
-																key={r.reason}
-																variant="outline"
-															>
-																{r.reason} ·{" "}
-																{r.attempts}
-															</Badge>
-														))
-													)}
-												</div>
-											</TableCell>
-										</TableRow>
-									)
-								)}
-							</TableBody>
-						</Table>
-					)}
+					<OutcomesWorkflowsBody
+						isLoading={summaryQuery.isLoading}
+						isError={summaryQuery.isError}
+						workflows={summaryQuery.data?.workflows ?? []}
+						selectedWorkflow={search.workflow}
+						onSelectWorkflow={(workflow) => update({ workflow })}
+					/>
 				</CardContent>
 			</Card>
 
@@ -260,17 +264,24 @@ function TurretOutcomesPage() {
 						<div className="text-sm text-muted-foreground">
 							Loading…
 						</div>
-					) : attemptsQuery.isError ? (
+					) : null}
+					{!attemptsQuery.isLoading && attemptsQuery.isError ? (
 						<div className="text-sm text-destructive">
 							Failed to load attempts.
 						</div>
-					) : attempts.length === 0 ? (
+					) : null}
+					{!attemptsQuery.isLoading &&
+					!attemptsQuery.isError &&
+					attempts.length === 0 ? (
 						<div className="text-sm text-muted-foreground">
 							No{" "}
 							{outcomeStatusLabels[search.status].toLowerCase()}{" "}
 							attempts in this range.
 						</div>
-					) : (
+					) : null}
+					{!attemptsQuery.isLoading &&
+					!attemptsQuery.isError &&
+					attempts.length > 0 ? (
 						<>
 							<Table>
 								<TableHeader>
@@ -386,7 +397,7 @@ function TurretOutcomesPage() {
 								</Button>
 							</div>
 						</>
-					)}
+					) : null}
 				</CardContent>
 			</Card>
 		</section>

@@ -3,8 +3,8 @@ import test from "node:test";
 import {
 	navItemsFor,
 	phoneBarFor,
-	type NavItem,
 } from "../../src/react-app/components/nav-items";
+import type { NavItem } from "../../src/react-app/components/nav-items";
 
 // The template's own roles stay within one tab row, so browser tests never
 // render the phone bar; this pins where a fork's extra areas switch to it.
@@ -30,9 +30,11 @@ test("phones keep a tab row up to three areas, then a bar of four plus More", ()
 
 test("signed-out visitors are offered only the areas meant for everyone", () => {
 	const signedOut = navItemsFor(false).map((item) => item.to);
-	const signedIn = navItemsFor(true).map((item) => item.to);
+	const signedIn = new Set(navItemsFor(true).map((item) => item.to));
 	assert.ok(signedOut.length > 0);
 	assert.ok(!signedOut.includes("/organizations"));
-	assert.ok(signedIn.includes("/organizations"));
-	for (const path of signedOut) assert.ok(signedIn.includes(path));
+	assert.ok(signedIn.has("/organizations"));
+	for (const path of signedOut) {
+		assert.ok(signedIn.has(path));
+	}
 });

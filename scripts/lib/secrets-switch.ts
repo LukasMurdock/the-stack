@@ -6,14 +6,15 @@
 import { z } from "zod";
 import { isSecretName, workerSecrets } from "../../src/contracts/secrets.ts";
 import { CommandError } from "./cli.ts";
-import { PLAIN_SECRET_TYPES, type StoreSecret } from "./secrets-store.ts";
+import { PLAIN_SECRET_TYPES } from "./secrets-store.ts";
+import type { StoreSecret } from "./secrets-store.ts";
 
 // A Secrets Store binding's type in Cloudflare's Workers API.
 export const STORE_BINDING_TYPE = "secrets_store_secret";
 // The scope a store secret needs before a Worker may bind it.
 export const WORKERS_SCOPE = "workers";
 // The longest Wrangler output kept in an error message.
-const OUTPUT_TAIL_CHARS = 2_000;
+const OUTPUT_TAIL_CHARS = 2000;
 
 export type StoreEntry = {
 	readonly binding: string;
@@ -33,28 +34,37 @@ export type LiveBinding = z.infer<typeof bindingSchema>;
 
 // The JSON object in a `--json` command's stdout; some commands print a line
 // or two around it.
-function jsonObject(output: string, command: string): unknown {
+function parseJsonObject<T>(
+	output: string,
+	command: string,
+	schema: z.ZodType<T>
+): T {
 	const start = output.indexOf("{");
 	const end = output.lastIndexOf("}");
-	if (start === -1 || end < start)
+	if (start === -1 || end < start) {
 		throw new CommandError(
 			`wrangler ${command} printed no JSON:\n${output.trim().slice(-OUTPUT_TAIL_CHARS)}`
 		);
+	}
+	let parsed: unknown;
 	try {
-		return JSON.parse(output.slice(start, end + 1));
+		parsed = JSON.parse(output.slice(start, end + 1));
 	} catch (error: unknown) {
-		if (!(error instanceof SyntaxError)) throw error;
+		if (!(error instanceof SyntaxError)) {
+			throw error;
+		}
 		throw new CommandError(
 			`wrangler ${command} printed malformed JSON:\n${output.trim().slice(-OUTPUT_TAIL_CHARS)}`
 		);
 	}
+	return schema.parse(parsed);
 }
 
 const whoamiSchema = z.looseObject({ loggedIn: z.boolean() });
 
 // `wrangler whoami --json` -> whether Wrangler has credentials.
 export function parseLoggedIn(output: string): boolean {
-	return whoamiSchema.parse(jsonObject(output, "whoami")).loggedIn;
+	return parseJsonObject(output, "whoami", whoamiSchema).loggedIn;
 }
 
 const deploymentSchema = z.looseObject({
@@ -69,11 +79,15 @@ const deploymentSchema = z.looseObject({
 // `wrangler deployments status --json` -> the version serving 100% of
 // traffic, or null while traffic is split between versions.
 export function activeVersion(output: string): string | null {
-	const { versions } = deploymentSchema.parse(
-		jsonObject(output, "deployments status")
+	const { versions } = parseJsonObject(
+		output,
+		"deployments status",
+		deploymentSchema
 	);
 	const [only] = versions;
-	if (versions.length !== 1 || only === undefined) return null;
+	if (versions.length !== 1 || only === undefined) {
+		return null;
+	}
 	return only.percentage === 100 ? only.version_id : null;
 }
 
@@ -83,8 +97,10 @@ const versionSchema = z.looseObject({
 });
 
 // `wrangler versions view <id> --json` -> that version's bindings.
-export function parseVersionBindings(output: string): readonly LiveBinding[] {
-	return versionSchema.parse(jsonObject(output, "versions view")).resources
+export function parseVersionBindings(
+	output: string
+): ReadonlyArray<LiveBinding> {
+	return parseJsonObject(output, "versions view", versionSchema).resources
 		.bindings;
 }
 
@@ -92,7 +108,7 @@ const bookmarkSchema = z.looseObject({ bookmark: z.string().min(1) });
 
 // `wrangler d1 time-travel info <db> --json` -> the current bookmark.
 export function parseBookmark(output: string): string {
-	return bookmarkSchema.parse(jsonObject(output, "d1 time-travel info"))
+	return parseJsonObject(output, "d1 time-travel info", bookmarkSchema)
 		.bookmark;
 }
 
@@ -123,100 +139,118 @@ export function isBindingNameConflict(output: string): boolean {
 
 export type BindingsVerdict =
 	| { readonly kind: "store" }
-	| { readonly kind: "not-store"; readonly problems: readonly string[] };
+	| { readonly kind: "not-store"; readonly problems: ReadonlyArray<string> };
 
 // Whether a version binds every configured secret from the Store under the
 // configured store and name (and none as a plain secret). Only such a
 // version may take traffic.
 export function storeBindingsVerdict(
-	entries: readonly StoreEntry[],
-	bindings: readonly LiveBinding[]
+	entries: ReadonlyArray<StoreEntry>,
+	bindings: ReadonlyArray<LiveBinding>
 ): BindingsVerdict {
 	const byName = new Map(bindings.map((binding) => [binding.name, binding]));
-	const problems: string[] = [];
+	const problems: Array<string> = [];
 	for (const entry of entries) {
 		const binding = byName.get(entry.binding);
-		if (binding === undefined)
+		if (binding === undefined) {
 			problems.push(`${entry.binding} is not bound`);
-		else if (PLAIN_SECRET_TYPES.includes(binding.type))
+		} else if (PLAIN_SECRET_TYPES.includes(binding.type)) {
 			problems.push(
 				`${entry.binding} is still a plain secret (${binding.type})`
 			);
-		else if (binding.type !== STORE_BINDING_TYPE)
+		} else if (binding.type !== STORE_BINDING_TYPE) {
 			problems.push(`${entry.binding} is a ${binding.type} binding`);
-		else if (
+		} else if (
 			binding.store_id !== entry.store_id ||
 			binding.secret_name !== entry.secret_name
-		)
+		) {
 			problems.push(
 				`${entry.binding} binds ${binding.store_id ?? "?"}/${binding.secret_name ?? "?"}, not ${entry.store_id}/${entry.secret_name}`
 			);
+		}
 	}
-	if (problems.length === 0) return { kind: "store" };
+	if (problems.length === 0) {
+		return { kind: "store" };
+	}
 	return { kind: "not-store", problems };
 }
 
 // Names of a version's plain secrets, sorted.
 export function plainSecretNames(
-	bindings: readonly LiveBinding[]
-): readonly string[] {
+	bindings: ReadonlyArray<LiveBinding>
+): ReadonlyArray<string> {
 	return bindings
-		.filter((binding) => PLAIN_SECRET_TYPES.includes(binding.type))
-		.map((binding) => binding.name)
+		.flatMap((binding) =>
+			PLAIN_SECRET_TYPES.includes(binding.type) ? [binding.name] : []
+		)
 		.sort();
 }
 
+export type UnusableSecrets = {
+	readonly missing: ReadonlyArray<StoreEntry>;
+	readonly unscoped: ReadonlyArray<StoreEntry>;
+};
+
 // Bound secrets the store lacks, and those it has without the workers scope.
 export function unusableSecrets(
-	entries: readonly StoreEntry[],
-	listed: readonly StoreSecret[]
-): {
-	readonly missing: readonly StoreEntry[];
-	readonly unscoped: readonly StoreEntry[];
-} {
+	entries: ReadonlyArray<StoreEntry>,
+	listed: ReadonlyArray<StoreSecret>
+): UnusableSecrets {
 	const byName = new Map(listed.map((secret) => [secret.name, secret]));
-	const missing: StoreEntry[] = [];
-	const unscoped: StoreEntry[] = [];
+	const missing: Array<StoreEntry> = [];
+	const unscoped: Array<StoreEntry> = [];
 	for (const entry of entries) {
 		const secret = byName.get(entry.secret_name);
-		if (secret === undefined) missing.push(entry);
-		else if (!secret.scopes.includes(WORKERS_SCOPE)) unscoped.push(entry);
+		if (secret === undefined) {
+			missing.push(entry);
+		} else if (!secret.scopes.includes(WORKERS_SCOPE)) {
+			unscoped.push(entry);
+		}
 	}
 	return { missing, unscoped };
 }
 
+export type SplitByValueSource = {
+	readonly generated: ReadonlyArray<StoreEntry>;
+	readonly provided: ReadonlyArray<StoreEntry>;
+};
+
 // Missing secrets the switch may create with a random value (the app mints
 // them), and provider-issued ones (an API key) the operator must supply.
-export function splitByValueSource(missing: readonly StoreEntry[]): {
-	readonly generated: readonly StoreEntry[];
-	readonly provided: readonly StoreEntry[];
-} {
-	const generated: StoreEntry[] = [];
-	const provided: StoreEntry[] = [];
+export function splitByValueSource(
+	missing: ReadonlyArray<StoreEntry>
+): SplitByValueSource {
+	const generated: Array<StoreEntry> = [];
+	const provided: Array<StoreEntry> = [];
 	for (const entry of missing) {
 		if (
 			isSecretName(entry.binding) &&
 			workerSecrets[entry.binding].generated
-		)
+		) {
 			generated.push(entry);
-		else provided.push(entry);
+		} else {
+			provided.push(entry);
+		}
 	}
 	return { generated, provided };
 }
+
+const wranglerJsonSchema = z.record(z.string(), z.unknown());
+export type WranglerJson = z.infer<typeof wranglerJsonSchema>;
 
 // The bridge: the same build without its Store bindings, so Wrangler uploads
 // it beside the live plain secrets (which it keeps) with no name conflict.
 // The Worker resolves plain strings and Store bindings alike
 // (src/worker/secrets.ts).
 export function bridgeConfig(
-	wranglerJson: Readonly<Record<string, unknown>>
-): Record<string, unknown> {
+	wranglerJson: Readonly<WranglerJson>
+): WranglerJson {
 	return { ...wranglerJson, secrets_store_secrets: [] };
 }
 
 // `wrangler secret bulk` input deleting every named plain secret in one
 // request, so a single new version drops them all.
-export function deletionPayload(names: readonly string[]): string {
+export function deletionPayload(names: ReadonlyArray<string>): string {
 	return JSON.stringify(
 		Object.fromEntries(names.map((name) => [name, null]))
 	);
@@ -226,59 +260,69 @@ export type Preflight = {
 	readonly cleanMain: boolean;
 	readonly storeRecorded: boolean;
 	// Bound secrets the store lacks or has without the workers scope.
-	readonly unusableSecrets: readonly string[];
+	readonly unusableSecrets: ReadonlyArray<string>;
 	// Live plain secrets the config does not bind from the Store: dropping
 	// them would lose a value nothing else holds.
-	readonly unboundPlain: readonly string[];
+	readonly unboundPlain: ReadonlyArray<string>;
 	readonly activeVersion: string | null;
 	readonly expectedVersion: string | null;
 };
 
 // Everything that must hold before the switch writes anything; empty means
 // it may proceed.
-export function preflightProblems(preflight: Preflight): readonly string[] {
-	const problems: string[] = [];
-	if (!preflight.cleanMain)
+export function preflightProblems(preflight: Preflight): ReadonlyArray<string> {
+	const problems: Array<string> = [];
+	if (!preflight.cleanMain) {
 		problems.push(
 			"Run from a clean main at origin/main: production is built from what is pushed."
 		);
-	if (!preflight.storeRecorded)
+	}
+	if (!preflight.storeRecorded) {
 		problems.push(
 			"void.lock.json records no Secrets Store; run `pnpm secrets:switch store --execute` and commit void.lock.json first."
 		);
-	if (preflight.unusableSecrets.length > 0)
+	}
+	if (preflight.unusableSecrets.length > 0) {
 		problems.push(
 			`The store lacks (or lacks the workers scope on) ${preflight.unusableSecrets.join(", ")}; run \`pnpm secrets:switch create-secrets\` first.`
 		);
-	if (preflight.unboundPlain.length > 0)
+	}
+	if (preflight.unboundPlain.length > 0) {
 		problems.push(
 			`The live Worker has plain secrets the config does not bind from the Store: ${preflight.unboundPlain.join(", ")}. Add them to productionSecretNames and the store (or confirm they are unused and delete them) first.`
 		);
-	if (preflight.activeVersion === null)
+	}
+	if (preflight.activeVersion === null) {
 		problems.push(
 			"The live Worker is not one version at 100% (a gradual rollout?); finish it first."
 		);
-	else if (
+	} else if (
 		preflight.expectedVersion !== null &&
 		!preflight.activeVersion.startsWith(preflight.expectedVersion)
-	)
+	) {
 		problems.push(
 			`The live Worker serves ${preflight.activeVersion}, not ${preflight.expectedVersion} (--expect-version).`
 		);
+	}
 	return problems;
 }
 
 // --- Anonymous probes --------------------------------------------------------
 
-// A response body that is not JSON (an HTML error page mid-rollout) parses
-// to null; the schema check then reports it.
-function jsonOrNull(body: string): unknown {
+// A response body that is not JSON (an HTML error page mid-rollout) or does
+// not match `schema` returns null; the caller reports it.
+function parseJsonOrNull<T>(body: string, schema: z.ZodType<T>): T | null {
+	let parsed: unknown;
 	try {
-		return JSON.parse(body);
+		parsed = JSON.parse(body);
 	} catch (error: unknown) {
-		if (!(error instanceof SyntaxError)) throw error;
+		if (!(error instanceof SyntaxError)) {
+			throw error;
+		}
 		return null;
 	}
+	const result = schema.safeParse(parsed);
+	return result.success ? result.data : null;
 }
 
 const readinessSchema = z.looseObject({
@@ -288,12 +332,14 @@ const readinessSchema = z.looseObject({
 // A /api/readiness response -> why it does not prove every required secret
 // resolved, or null when it does.
 export function readinessProblem(status: number, body: string): string | null {
-	const parsed = readinessSchema.safeParse(jsonOrNull(body));
-	if (!parsed.success)
+	const parsed = parseJsonOrNull(body, readinessSchema);
+	if (parsed === null) {
 		return `/api/readiness answered ${status} without secrets.missingRequired`;
-	const missing = parsed.data.secrets.missingRequired;
-	if (status !== 200 || missing.length > 0)
+	}
+	const missing = parsed.secrets.missingRequired;
+	if (status !== 200 || missing.length > 0) {
 		return `/api/readiness answered ${status}, secrets.missingRequired ${JSON.stringify(missing)}`;
+	}
 	return null;
 }
 
@@ -307,10 +353,13 @@ const turretHealthSchema = z.looseObject({
 // Turret runs in full mode only with its signing key, so a Worker configured
 // for full mode that reports anything else did not resolve TURRET_SIGNING_KEY.
 export function turretProblem(healthBody: string): string | null {
-	const parsed = turretHealthSchema.safeParse(jsonOrNull(healthBody));
-	if (!parsed.success) return "/api/health reports no turret mode";
-	const { configuredMode, effectiveMode } = parsed.data.turret;
-	if (configuredMode === "full" && effectiveMode !== "full")
+	const parsed = parseJsonOrNull(healthBody, turretHealthSchema);
+	if (parsed === null) {
+		return "/api/health reports no turret mode";
+	}
+	const { configuredMode, effectiveMode } = parsed.turret;
+	if (configuredMode === "full" && effectiveMode !== "full") {
 		return `Turret is configured full but runs ${effectiveMode}: TURRET_SIGNING_KEY did not resolve`;
+	}
 	return null;
 }

@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
-import test, { type TestContext } from "node:test";
+import test from "node:test";
+import type { TestContext } from "node:test";
 import { hashPassword } from "better-auth/crypto";
 import { z } from "zod";
-import worker, { type WorkerEnv } from "../../src/worker/index";
+import worker from "../../src/worker/index";
+import type { WorkerEnv } from "../../src/worker/index";
 import { fakeKv } from "../helpers/fake-kv";
 import { productFixture } from "../helpers/product";
 import { testBindings, untracedExecutionContext } from "../helpers/worker";
@@ -24,9 +26,9 @@ function deletedStoreSecret(name: string): SecretsStoreSecret {
 	};
 }
 
-function quietErrors(t: TestContext): unknown[][] {
-	const calls: unknown[][] = [];
-	t.mock.method(console, "error", (...args: unknown[]) => {
+function quietErrors(t: TestContext): Array<Array<unknown>> {
+	const calls: Array<Array<unknown>> = [];
+	t.mock.method(console, "error", (...args: Array<unknown>) => {
 		calls.push(args);
 	});
 	return calls;

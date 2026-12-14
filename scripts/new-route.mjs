@@ -15,9 +15,9 @@ function toKebabSegment(value) {
 	return value
 		.trim()
 		.toLowerCase()
-		.replace(/[^a-z0-9_$-]+/g, "-")
-		.replace(/-+/g, "-")
-		.replace(/^-+|-+$/g, "");
+		.replaceAll(/[^a-z0-9_$-]+/g, "-")
+		.replaceAll(/-+/g, "-")
+		.replaceAll(/^-+|-+$/g, "");
 }
 
 /** @param {string} value */
@@ -44,7 +44,9 @@ const normalized = rawRoute
 	.map((segment) => segment.trim())
 	.filter(Boolean)
 	.map((segment) => {
-		if (segment.startsWith("$") || segment.startsWith("_")) return segment;
+		if (segment.startsWith("$") || segment.startsWith("_")) {
+			return segment;
+		}
 		return toKebabSegment(segment);
 	})
 	.join("/");
@@ -76,7 +78,7 @@ const pageName = `${toPascal(
 )}Page`;
 const title = pageName
 	.replace(/Page$/, "")
-	.replace(/([a-z])([A-Z])/g, "$1 $2")
+	.replaceAll(/([a-z])([A-Z])/g, "$1 $2")
 	.trim();
 
 const template = `import { createFileRoute } from "@tanstack/react-router";

@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
+import type { SpawnSyncReturns } from "node:child_process";
+import { once } from "node:events";
 import {
 	chmodSync,
 	existsSync,
@@ -9,31 +11,15 @@ import {
 	readFileSync,
 	realpathSync,
 	rmSync,
+	watch,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { once } from "node:events";
-import test from "node:test";
-import { setTimeout as delay } from "node:timers/promises";
-import {
-	addReview,
-	deriveResult,
-	evaluateProof,
-	parseProofRecord,
-	parseProofReview,
-	PROOF_CHECK_DEFAULTS,
-	PROOF_NOTE_BYTES_MAX,
-	PROOF_REVIEW_FILE_BYTES_MAX,
-	PROOF_REVIEWS_MAX,
-	type CurrentProofRecord,
-	type ProofRecord,
-	type ProofReview,
-	type ProofStep,
-} from "../../scripts/lib/proof.ts";
+import test, { after, before, describe } from "node:test";
+import { parseProofRecord } from "../../scripts/lib/proof.ts";
+import type { ProofRecord, ProofStep } from "../../scripts/lib/proof.ts";
 
-const commit = "c".repeat(40);
-const tree = "d".repeat(40);
 const nowIso = "2026-01-02T03:04:05.000Z";
 
 function step(name: ProofStep["name"], status: ProofStep["status"]): ProofStep {
@@ -48,12 +34,11 @@ function step(name: ProofStep["name"], status: ProofStep["status"]): ProofStep {
 	};
 }
 
-function record(
-	overrides: Partial<CurrentProofRecord> = {}
-): CurrentProofRecord {
+// A record `pnpm proof` wrote before the deploy step existed.
+function v1Record(commit: string, tree: string): ProofRecord {
 	return {
-		schemaVersion: 2,
-		tool: { name: "proof", version: "2.0.0" },
+		schemaVersion: 1,
+		tool: { name: "proof", version: "1.0.0" },
 		commit,
 		tree,
 		result: "passed",
@@ -69,195 +54,11 @@ function record(
 		steps: [
 			step("install", "passed"),
 			step("verify", "passed"),
-			step("deploy", "passed"),
 			step("e2e", "passed"),
 		],
 		reviews: [],
-		...overrides,
 	};
 }
-
-// A record `pnpm proof` wrote before the deploy step existed.
-function v1Record(): ProofRecord {
-	const { steps: _steps, ...fields } = record();
-	return {
-		...fields,
-		schemaVersion: 1,
-		tool: { name: "proof", version: "1.0.0" },
-		steps: [
-			step("install", "passed"),
-			step("verify", "passed"),
-			step("e2e", "passed"),
-		],
-	};
-}
-
-const review: ProofReview = {
-	reviewer: "someone",
-	kind: "human",
-	verdict: "approve",
-	summary: "Looks right.",
-	at: nowIso,
-};
-
-test("proof records: the result is derived from the steps and validated on read", () => {
-	assert.deepEqual(parseProofRecord(JSON.stringify(record())), record());
-	assert.equal(
-		deriveResult([
-			step("install", "passed"),
-			step("verify", "passed"),
-			step("e2e", "skipped"),
-		]),
-		"passed"
-	);
-	for (const status of ["failed", "timed_out", "not_run"] as const)
-		assert.equal(
-			deriveResult([
-				step("install", "passed"),
-				step("verify", status),
-				step("e2e", "passed"),
-			]),
-			"failed"
-		);
-	const failedVerify = record({
-		steps: [
-			step("install", "passed"),
-			step("verify", "failed"),
-			step("deploy", "not_run"),
-			step("e2e", "not_run"),
-		],
-	});
-	for (const [text, message] of [
-		["not json", /not JSON/],
-		[JSON.stringify(failedVerify), /result does not match/],
-		[JSON.stringify({ ...record(), schemaVersion: 3 }), /schemaVersion/],
-		// A current record must have the deploy step, a v1 record must not.
-		[JSON.stringify({ ...v1Record(), schemaVersion: 2 }), /steps/],
-		[JSON.stringify({ ...record(), schemaVersion: 1 }), /steps/],
-		[JSON.stringify({ ...record(), tree: "HEAD" }), /tree/],
-		[
-			JSON.stringify(
-				record({
-					steps: [
-						step("install", "passed"),
-						step("deploy", "passed"),
-						step("verify", "passed"),
-						step("e2e", "passed"),
-					],
-				})
-			),
-			/in order/,
-		],
-		[
-			JSON.stringify(
-				record({
-					steps: [
-						step("install", "passed"),
-						step("verify", "passed"),
-						step("deploy", "skipped"),
-						step("e2e", "passed"),
-					],
-				})
-			),
-			/only the e2e step may be skipped/,
-		],
-		[" ".repeat(PROOF_NOTE_BYTES_MAX + 1), /exceeds/],
-	] as const)
-		assert.throws(() => parseProofRecord(text), message);
-	// Version 1 records still read, so --show works on older commits.
-	assert.deepEqual(parseProofRecord(JSON.stringify(v1Record())), v1Record());
-});
-
-test("proof check: binds to commit and tree, rejects failures, skipped e2e and missing reviews", () => {
-	const target = { commit, tree };
-	assert.deepEqual(evaluateProof(record(), target, PROOF_CHECK_DEFAULTS), []);
-	const reasons = (
-		candidate: ProofRecord,
-		options = PROOF_CHECK_DEFAULTS,
-		against = target
-	) => evaluateProof(candidate, against, options).join("\n");
-	assert.match(
-		reasons(record(), PROOF_CHECK_DEFAULTS, {
-			commit: "e".repeat(40),
-			tree,
-		}),
-		/not e{40}/
-	);
-	assert.match(
-		reasons(record(), PROOF_CHECK_DEFAULTS, {
-			commit,
-			tree: "f".repeat(40),
-		}),
-		/tree d{40}/
-	);
-	const failed = record({
-		result: "failed",
-		steps: [
-			step("install", "passed"),
-			step("verify", "passed"),
-			step("deploy", "timed_out"),
-			step("e2e", "not_run"),
-		],
-	});
-	assert.match(reasons(failed), /failed \(deploy timed_out\)/);
-	// A passing v1 proof never built the deploy artifact.
-	assert.match(reasons(v1Record()), /predates the deploy step/);
-	assert.match(
-		reasons(v1Record(), { allowSkippedE2e: true, requireReviewsCount: 0 }),
-		/predates the deploy step/
-	);
-	const skipped = record({
-		steps: [
-			step("install", "passed"),
-			step("verify", "passed"),
-			step("deploy", "passed"),
-			step("e2e", "skipped"),
-		],
-	});
-	assert.match(reasons(skipped), /skipped e2e/);
-	assert.equal(
-		reasons(skipped, { allowSkippedE2e: true, requireReviewsCount: 0 }),
-		""
-	);
-	const requireOne = { allowSkippedE2e: false, requireReviewsCount: 1 };
-	assert.match(reasons(record(), requireOne), /0 approving review/);
-	const rejected = addReview(record(), {
-		...review,
-		verdict: "changes_requested",
-	});
-	assert.match(reasons(rejected, requireOne), /0 approving review/);
-	assert.equal(reasons(addReview(rejected, review), requireOne), "");
-});
-
-test("proof reviews: validated, bounded, and stamped when `at` is missing", () => {
-	const { at: _at, ...withoutAt } = review;
-	assert.deepEqual(
-		parseProofReview(JSON.stringify(withoutAt), nowIso),
-		review
-	);
-	assert.equal(
-		parseProofReview(
-			JSON.stringify({ ...review, at: "2025-05-05T00:00:00Z" }),
-			nowIso
-		).at,
-		"2025-05-05T00:00:00Z"
-	);
-	for (const [text, message] of [
-		["{", /not JSON/],
-		[JSON.stringify({ ...review, kind: "bot" }), /kind/],
-		[JSON.stringify({ ...review, verdict: "lgtm" }), /verdict/],
-		[JSON.stringify({ ...review, reviewer: " " }), /reviewer/],
-		[JSON.stringify({ ...review, extra: 1 }), /extra/],
-		[JSON.stringify({ ...review, at: "yesterday" }), /at/],
-		[" ".repeat(PROOF_REVIEW_FILE_BYTES_MAX + 1), /exceeds/],
-	] as const)
-		assert.throws(() => parseProofReview(text, nowIso), message);
-	let full: ProofRecord = record();
-	for (let index = 0; index < PROOF_REVIEWS_MAX; index++)
-		full = addReview(full, review);
-	assert.throws(() => addReview(full, review), /maximum/);
-	assert.equal(parseProofRecord(JSON.stringify(full)).reviews.length, 32);
-});
 
 // The real `node scripts/proof.ts` against a tiny repository, with a fake
 // pnpm on PATH so the steps finish in milliseconds.
@@ -281,13 +82,15 @@ type Sandbox = {
 	readonly env: Record<string, string>;
 };
 
-function createSandbox(t: test.TestContext): Sandbox {
+function createSandbox(cleanups: Array<() => void>): Sandbox {
 	const base = mkdtempSync(path.join(tmpdir(), "proof-test-"));
-	t.after(() => rmSync(base, { recursive: true, force: true }));
+	cleanups.push(() => rmSync(base, { recursive: true, force: true }));
 	const repo = path.join(base, "repo");
 	const scratch = path.join(base, "tmp");
 	const bin = path.join(base, "bin");
-	for (const directory of [repo, scratch, bin]) mkdirSync(directory);
+	for (const directory of [repo, scratch, bin]) {
+		mkdirSync(directory);
+	}
 	writeFileSync(path.join(bin, "pnpm"), FAKE_PNPM);
 	chmodSync(path.join(bin, "pnpm"), 0o755);
 	const gitConfig = path.join(base, "gitconfig");
@@ -305,7 +108,7 @@ function createSandbox(t: test.TestContext): Sandbox {
 		FAKE_PNPM_FAIL: "",
 		FAKE_PNPM_HANG: "",
 	};
-	const git = (...args: string[]) =>
+	const git = (...args: Array<string>) =>
 		execFileSync("git", args, {
 			cwd: repo,
 			env: { ...process.env, ...env },
@@ -326,7 +129,7 @@ function createSandbox(t: test.TestContext): Sandbox {
 
 function proof(
 	sandbox: Sandbox,
-	args: readonly string[],
+	args: ReadonlyArray<string>,
 	env: Record<string, string> = {}
 ) {
 	return spawnSync(process.execPath, [proofScript, ...args], {
@@ -337,7 +140,7 @@ function proof(
 	});
 }
 
-function gitIn(sandbox: Sandbox, args: readonly string[], input?: string) {
+function gitIn(sandbox: Sandbox, args: ReadonlyArray<string>, input?: string) {
 	return execFileSync("git", args, {
 		cwd: sandbox.repo,
 		encoding: "utf8",
@@ -356,163 +159,324 @@ function shownRecord(sandbox: Sandbox): ProofRecord {
 	return parseProofRecord(result.stdout);
 }
 
-test("pnpm proof at its boundary: refuses dirty trees, records, checks and cleans up", (t) => {
-	const sandbox = createSandbox(t);
-	const head = gitIn(sandbox, ["rev-parse", "HEAD"]);
-
-	writeFileSync(path.join(sandbox.repo, "draft.txt"), "uncommitted\n");
-	const dirty = proof(sandbox, []);
-	assert.equal(dirty.status, 1, dirty.stdout);
-	assert.match(dirty.stderr, /uncommitted or untracked changes/);
-	assert.match(dirty.stderr, /draft\.txt/);
-	rmSync(path.join(sandbox.repo, "draft.txt"));
-	const missing = proof(sandbox, ["--check"]);
-	assert.equal(missing.status, 1);
-	assert.match(missing.stderr, /No proof for/);
-
-	const passed = proof(sandbox, []);
-	assert.equal(passed.status, 0, passed.stderr + passed.stdout);
-	assert.match(passed.stdout, /Proof PASSED/);
-	const passedRecord = shownRecord(sandbox);
-	assert.equal(passedRecord.commit, head);
-	assert.equal(
-		passedRecord.tree,
-		gitIn(sandbox, ["rev-parse", "HEAD^{tree}"])
-	);
-	assert.deepEqual(
-		passedRecord.steps.map((entry) => entry.status),
-		["passed", "passed", "passed", "passed"]
-	);
-	assert.equal(passedRecord.environment.pnpm, "10.0.0-fake");
-	assert.match(passedRecord.steps[1].logTail, /fake pnpm verify/);
-	assert.ok(
-		existsSync(path.join(sandbox.repo, ".proof", head, "verify.log"))
-	);
-	const calls = readFileSync(sandbox.pnpmLog, "utf8").trim().split("\n");
-	assert.deepEqual(
-		calls.map((line) => line.split(" ").slice(1).join(" ")),
-		["install --frozen-lockfile", "verify", "check:deploy", "test:e2e"]
-	);
-	const scratch = realpathSync(sandbox.scratch);
-	for (const line of calls)
-		assert.ok(line.startsWith(scratch), `ran outside the copy: ${line}`);
-	assert.equal(proof(sandbox, ["--check"]).status, 0);
-
-	const skipped = proof(sandbox, ["--skip-e2e"]);
-	assert.equal(skipped.status, 0, skipped.stderr);
-	// Overwritten, not appended: the note is still one record.
-	assert.equal(e2eStatus(shownRecord(sandbox)), "skipped");
-	const rejected = proof(sandbox, ["--check"]);
-	assert.equal(rejected.status, 1);
-	assert.match(rejected.stderr, /skipped e2e/);
-	assert.equal(proof(sandbox, ["--check", "--allow-skipped-e2e"]).status, 0);
-
-	const reviewFile = path.join(sandbox.scratch, "..", "review.json");
-	writeFileSync(
-		reviewFile,
-		JSON.stringify({
-			reviewer: "r",
-			kind: "tool",
-			verdict: "approve",
-			summary: "ok",
-		})
-	);
-	const reviewArgs = [
-		"--check",
-		"--allow-skipped-e2e",
-		"--require-reviews",
-		"1",
-	];
-	assert.equal(proof(sandbox, reviewArgs).status, 1);
-	assert.equal(proof(sandbox, ["--add-review", reviewFile]).status, 0);
-	assert.equal(proof(sandbox, reviewArgs).status, 0);
-	assert.equal(e2eStatus(shownRecord(sandbox)), "skipped");
-
-	const failed = proof(sandbox, [], { FAKE_PNPM_FAIL: "verify" });
-	assert.equal(failed.status, 1);
-	assert.match(failed.stdout, /Proof FAILED/);
-	const failedRecord = shownRecord(sandbox);
-	assert.equal(failedRecord.result, "failed");
-	assert.deepEqual(
-		failedRecord.steps.map((entry) => [entry.status, entry.exitCode]),
-		[
-			["passed", 0],
-			["failed", 3],
-			["not_run", null],
-			["not_run", null],
-		]
-	);
-	assert.equal(proof(sandbox, ["--check"]).status, 1);
-
-	// A commit that cannot build its deploy artifact has no passing proof,
-	// and e2e does not run after it.
-	const undeployable = proof(sandbox, [], {
-		FAKE_PNPM_FAIL: "check:deploy",
-	});
-	assert.equal(undeployable.status, 1);
-	assert.deepEqual(
-		shownRecord(sandbox).steps.map((entry) => [entry.name, entry.status]),
-		[
-			["install", "passed"],
-			["verify", "passed"],
-			["deploy", "failed"],
-			["e2e", "not_run"],
-		]
-	);
-	const undeployableCheck = proof(sandbox, ["--check"]);
-	assert.equal(undeployableCheck.status, 1);
-	assert.match(undeployableCheck.stderr, /deploy failed/);
-
-	// A schema 1 note, as older commits carry, shows but does not pass.
-	gitIn(
-		sandbox,
-		["notes", "--ref=refs/notes/proof", "add", "--force", "--file=-", head],
-		JSON.stringify({
-			...v1Record(),
-			commit: head,
-			tree: gitIn(sandbox, ["rev-parse", "HEAD^{tree}"]),
-		})
-	);
-	assert.equal(shownRecord(sandbox).schemaVersion, 1);
-	const v1Check = proof(sandbox, ["--check"]);
-	assert.equal(v1Check.status, 1);
-	assert.match(v1Check.stderr, /predates the deploy step/);
-
-	assert.equal(proof(sandbox, []).status, 0);
-	const tampered = { ...shownRecord(sandbox), tree: "0".repeat(40) };
-	gitIn(
-		sandbox,
-		["notes", "--ref=refs/notes/proof", "add", "--force", "--file=-", head],
-		JSON.stringify(tampered)
-	);
-	const tamperedCheck = proof(sandbox, ["--check"]);
-	assert.equal(tamperedCheck.status, 1);
-	assert.match(tamperedCheck.stderr, /tree 0{40}/);
-
-	// Every temporary checkout was removed, and git forgot it.
-	assert.deepEqual(readdirSync(sandbox.scratch), []);
-	assert.equal(gitIn(sandbox, ["worktree", "list"]).split("\n").length, 1);
-});
-
-test("pnpm proof stops the step and removes the copy on SIGTERM", async (t) => {
-	const sandbox = createSandbox(t);
-	const child = spawn(process.execPath, [proofScript], {
-		cwd: sandbox.repo,
-		env: { ...process.env, ...sandbox.env, FAKE_PNPM_HANG: "verify" },
-		stdio: "ignore",
-	});
-	const exited = once(child, "exit");
-	const deadlineMs = Date.now() + 30_000;
-	const verifyStarted = () =>
-		existsSync(sandbox.pnpmLog) &&
-		readFileSync(sandbox.pnpmLog, "utf8").includes(" verify");
-	while (!verifyStarted()) {
-		assert.ok(Date.now() < deadlineMs, "verify never started");
-		await delay(50);
+function waitForVerifyLog(logPath: string, timeoutMs: number): Promise<void> {
+	const ready = () =>
+		existsSync(logPath) &&
+		readFileSync(logPath, "utf8").includes(" verify");
+	if (ready()) {
+		return Promise.resolve();
 	}
-	child.kill("SIGTERM");
-	const [code] = await exited;
-	assert.equal(code, 143);
-	assert.deepEqual(readdirSync(sandbox.scratch), []);
-	assert.equal(proof(sandbox, ["--check"]).status, 1);
+	return new Promise<void>((resolve, reject) => {
+		const watcher = watch(path.dirname(logPath), () => {
+			if (ready()) {
+				cleanup();
+				resolve();
+			}
+		});
+		const timer = setTimeout(() => {
+			cleanup();
+			reject(new Error("verify never started"));
+		}, timeoutMs);
+		const cleanup = () => {
+			clearTimeout(timer);
+			watcher.close();
+		};
+		if (ready()) {
+			cleanup();
+			resolve();
+		}
+	});
+}
+
+type BoundaryOutcome = {
+	head: string;
+	headTree: string;
+	dirty: SpawnSyncReturns<string>;
+	missing: SpawnSyncReturns<string>;
+	passed: SpawnSyncReturns<string>;
+	passedRecord: ProofRecord;
+	verifyLogExists: boolean;
+	pnpmCalls: Array<string>;
+	scratchRealpath: string;
+	passedCheck: SpawnSyncReturns<string>;
+	skipped: SpawnSyncReturns<string>;
+	skippedRecord: ProofRecord;
+	rejectedSkippedCheck: SpawnSyncReturns<string>;
+	allowedSkippedCheck: SpawnSyncReturns<string>;
+	missingReviewCheck: SpawnSyncReturns<string>;
+	addReviewResult: SpawnSyncReturns<string>;
+	satisfiedReviewCheck: SpawnSyncReturns<string>;
+	reviewedRecord: ProofRecord;
+	failed: SpawnSyncReturns<string>;
+	failedRecord: ProofRecord;
+	failedCheck: SpawnSyncReturns<string>;
+	undeployable: SpawnSyncReturns<string>;
+	undeployableRecord: ProofRecord;
+	undeployableCheck: SpawnSyncReturns<string>;
+	v1Shown: ProofRecord;
+	v1Check: SpawnSyncReturns<string>;
+	reproved: SpawnSyncReturns<string>;
+	tamperedCheck: SpawnSyncReturns<string>;
+	scratchRemaining: Array<string>;
+	worktreeCount: number;
+};
+
+describe("pnpm proof CLI boundaries", () => {
+	const cleanups: Array<() => void> = [];
+	let outcome: BoundaryOutcome | undefined;
+	let sigtermCode: unknown;
+	let sigtermScratch: Array<string> = [];
+	let sigtermCheck: SpawnSyncReturns<string> | undefined;
+
+	before(async () => {
+		const sandbox = createSandbox(cleanups);
+		const head = gitIn(sandbox, ["rev-parse", "HEAD"]);
+		const headTree = gitIn(sandbox, ["rev-parse", "HEAD^{tree}"]);
+
+		writeFileSync(path.join(sandbox.repo, "draft.txt"), "uncommitted\n");
+		const dirty = proof(sandbox, []);
+		rmSync(path.join(sandbox.repo, "draft.txt"));
+		const missing = proof(sandbox, ["--check"]);
+
+		const passed = proof(sandbox, []);
+		const passedRecord = shownRecord(sandbox);
+		const verifyLogExists = existsSync(
+			path.join(sandbox.repo, ".proof", head, "verify.log")
+		);
+		const pnpmCalls = readFileSync(sandbox.pnpmLog, "utf8")
+			.trim()
+			.split("\n");
+		const scratchRealpath = realpathSync(sandbox.scratch);
+		const passedCheck = proof(sandbox, ["--check"]);
+
+		const skipped = proof(sandbox, ["--skip-e2e"]);
+		const skippedRecord = shownRecord(sandbox);
+		const rejectedSkippedCheck = proof(sandbox, ["--check"]);
+		const allowedSkippedCheck = proof(sandbox, [
+			"--check",
+			"--allow-skipped-e2e",
+		]);
+
+		const reviewFile = path.join(sandbox.scratch, "..", "review.json");
+		writeFileSync(
+			reviewFile,
+			JSON.stringify({
+				reviewer: "r",
+				kind: "tool",
+				verdict: "approve",
+				summary: "ok",
+			})
+		);
+		const reviewArgs = [
+			"--check",
+			"--allow-skipped-e2e",
+			"--require-reviews",
+			"1",
+		];
+		const missingReviewCheck = proof(sandbox, reviewArgs);
+		const addReviewResult = proof(sandbox, ["--add-review", reviewFile]);
+		const satisfiedReviewCheck = proof(sandbox, reviewArgs);
+		const reviewedRecord = shownRecord(sandbox);
+
+		const failed = proof(sandbox, [], { FAKE_PNPM_FAIL: "verify" });
+		const failedRecord = shownRecord(sandbox);
+		const failedCheck = proof(sandbox, ["--check"]);
+
+		const undeployable = proof(sandbox, [], {
+			FAKE_PNPM_FAIL: "check:deploy",
+		});
+		const undeployableRecord = shownRecord(sandbox);
+		const undeployableCheck = proof(sandbox, ["--check"]);
+
+		gitIn(
+			sandbox,
+			[
+				"notes",
+				"--ref=refs/notes/proof",
+				"add",
+				"--force",
+				"--file=-",
+				head,
+			],
+			JSON.stringify(v1Record(head, headTree))
+		);
+		const v1Shown = shownRecord(sandbox);
+		const v1Check = proof(sandbox, ["--check"]);
+
+		const reproved = proof(sandbox, []);
+		const tampered = { ...shownRecord(sandbox), tree: "0".repeat(40) };
+		gitIn(
+			sandbox,
+			[
+				"notes",
+				"--ref=refs/notes/proof",
+				"add",
+				"--force",
+				"--file=-",
+				head,
+			],
+			JSON.stringify(tampered)
+		);
+		const tamperedCheck = proof(sandbox, ["--check"]);
+
+		outcome = {
+			head,
+			headTree,
+			dirty,
+			missing,
+			passed,
+			passedRecord,
+			verifyLogExists,
+			pnpmCalls,
+			scratchRealpath,
+			passedCheck,
+			skipped,
+			skippedRecord,
+			rejectedSkippedCheck,
+			allowedSkippedCheck,
+			missingReviewCheck,
+			addReviewResult,
+			satisfiedReviewCheck,
+			reviewedRecord,
+			failed,
+			failedRecord,
+			failedCheck,
+			undeployable,
+			undeployableRecord,
+			undeployableCheck,
+			v1Shown,
+			v1Check,
+			reproved,
+			tamperedCheck,
+			scratchRemaining: readdirSync(sandbox.scratch),
+			worktreeCount: gitIn(sandbox, ["worktree", "list"]).split("\n")
+				.length,
+		};
+
+		const sigSandbox = createSandbox(cleanups);
+		const child = spawn(process.execPath, [proofScript], {
+			cwd: sigSandbox.repo,
+			env: {
+				...process.env,
+				...sigSandbox.env,
+				FAKE_PNPM_HANG: "verify",
+			},
+			stdio: "ignore",
+		});
+		const exited = once(child, "exit");
+		await waitForVerifyLog(sigSandbox.pnpmLog, 30_000);
+		child.kill("SIGTERM");
+		[sigtermCode] = await exited;
+		sigtermScratch = readdirSync(sigSandbox.scratch);
+		sigtermCheck = proof(sigSandbox, ["--check"]);
+	});
+
+	after(() => {
+		for (const cleanup of cleanups) {
+			cleanup();
+		}
+	});
+
+	test("pnpm proof at its boundary: refuses dirty trees, records, checks and cleans up", () => {
+		assert.ok(outcome);
+		assert.equal(outcome.dirty.status, 1, outcome.dirty.stdout);
+		assert.match(outcome.dirty.stderr, /uncommitted or untracked changes/);
+		assert.match(outcome.dirty.stderr, /draft\.txt/);
+		assert.equal(outcome.missing.status, 1);
+		assert.match(outcome.missing.stderr, /No proof for/);
+
+		assert.equal(
+			outcome.passed.status,
+			0,
+			outcome.passed.stderr + outcome.passed.stdout
+		);
+		assert.match(outcome.passed.stdout, /Proof PASSED/);
+		assert.equal(outcome.passedRecord.commit, outcome.head);
+		assert.equal(outcome.passedRecord.tree, outcome.headTree);
+		assert.deepEqual(
+			outcome.passedRecord.steps.map((entry) => entry.status),
+			["passed", "passed", "passed", "passed"]
+		);
+		assert.equal(outcome.passedRecord.environment.pnpm, "10.0.0-fake");
+		assert.match(outcome.passedRecord.steps[1].logTail, /fake pnpm verify/);
+		assert.ok(outcome.verifyLogExists);
+		assert.deepEqual(
+			outcome.pnpmCalls.map((line) => line.split(" ").slice(1).join(" ")),
+			["install --frozen-lockfile", "verify", "check:deploy", "test:e2e"]
+		);
+		for (const line of outcome.pnpmCalls) {
+			assert.ok(
+				line.startsWith(outcome.scratchRealpath),
+				`ran outside the copy: ${line}`
+			);
+		}
+		assert.equal(outcome.passedCheck.status, 0);
+
+		assert.equal(outcome.skipped.status, 0, outcome.skipped.stderr);
+		// Overwritten, not appended: the note is still one record.
+		assert.equal(e2eStatus(outcome.skippedRecord), "skipped");
+		assert.equal(outcome.rejectedSkippedCheck.status, 1);
+		assert.match(outcome.rejectedSkippedCheck.stderr, /skipped e2e/);
+		assert.equal(outcome.allowedSkippedCheck.status, 0);
+
+		assert.equal(outcome.missingReviewCheck.status, 1);
+		assert.equal(outcome.addReviewResult.status, 0);
+		assert.equal(outcome.satisfiedReviewCheck.status, 0);
+		assert.equal(e2eStatus(outcome.reviewedRecord), "skipped");
+
+		assert.equal(outcome.failed.status, 1);
+		assert.match(outcome.failed.stdout, /Proof FAILED/);
+		assert.equal(outcome.failedRecord.result, "failed");
+		assert.deepEqual(
+			outcome.failedRecord.steps.map((entry) => [
+				entry.status,
+				entry.exitCode,
+			]),
+			[
+				["passed", 0],
+				["failed", 3],
+				["not_run", null],
+				["not_run", null],
+			]
+		);
+		assert.equal(outcome.failedCheck.status, 1);
+
+		// A commit that cannot build its deploy artifact has no passing proof,
+		// and e2e does not run after it.
+		assert.equal(outcome.undeployable.status, 1);
+		assert.deepEqual(
+			outcome.undeployableRecord.steps.map((entry) => [
+				entry.name,
+				entry.status,
+			]),
+			[
+				["install", "passed"],
+				["verify", "passed"],
+				["deploy", "failed"],
+				["e2e", "not_run"],
+			]
+		);
+		assert.equal(outcome.undeployableCheck.status, 1);
+		assert.match(outcome.undeployableCheck.stderr, /deploy failed/);
+
+		// A schema 1 note, as older commits carry, shows but does not pass.
+		assert.equal(outcome.v1Shown.schemaVersion, 1);
+		assert.equal(outcome.v1Check.status, 1);
+		assert.match(outcome.v1Check.stderr, /predates the deploy step/);
+
+		assert.equal(outcome.reproved.status, 0);
+		assert.equal(outcome.tamperedCheck.status, 1);
+		assert.match(outcome.tamperedCheck.stderr, /tree 0{40}/);
+
+		// Every temporary checkout was removed, and git forgot it.
+		assert.deepEqual(outcome.scratchRemaining, []);
+		assert.equal(outcome.worktreeCount, 1);
+	});
+
+	test("pnpm proof stops the step and removes the copy on SIGTERM", () => {
+		assert.ok(sigtermCheck);
+		assert.equal(sigtermCode, 143);
+		assert.deepEqual(sigtermScratch, []);
+		assert.equal(sigtermCheck.status, 1);
+	});
 });

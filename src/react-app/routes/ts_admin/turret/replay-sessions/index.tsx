@@ -9,13 +9,6 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 
 import {
-	Empty,
-	EmptyContent,
-	EmptyDescription,
-	EmptyHeader,
-	EmptyTitle,
-} from "@/components/ui/empty";
-import {
 	Card,
 	CardAction,
 	CardContent,
@@ -24,16 +17,7 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
-import {
-	Table,
-	TableBody,
-	TableCell,
-	TableHead,
-	TableHeader,
-	TableRow,
-} from "@/components/ui/table";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import {
@@ -45,183 +29,17 @@ import {
 import {
 	replaySearchSchema,
 	replayPresetSchema,
-	type RangePreset,
-	type GroupBy,
 } from "../../../../features/turret/session/replaySearch";
+import type {
+	RangePreset,
+	GroupBy,
+} from "../../../../features/turret/session/replaySearch";
+import { ReplaySessionsList } from "../../../../features/turret/session/ReplaySessionsList";
 
 const Route = createFileRoute("/ts_admin/turret/replay-sessions/")({
 	validateSearch: replaySearchSchema,
 	component: TurretReplaySessionsPage,
 });
-
-type ReplaySessionRow = {
-	sessionId: string;
-	userId: string;
-	userEmail: string | null;
-	journeyId: string | null;
-	workerVersionTag: string | null;
-	startedAt: string;
-	captureBlocked: boolean;
-	captureBlockedReason: string | null;
-	initialUrl: string | null;
-	lastUrl: string | null;
-	hasError: boolean;
-	chunkCount: number;
-};
-
-function GroupedReplaySessions(props: {
-	sessions: ReplaySessionRow[];
-	onOpenSession: (id: string) => void;
-}) {
-	const groups = useMemo(() => {
-		const map = new Map<string, ReplaySessionRow[]>();
-		for (const s of props.sessions) {
-			const key = s.userId;
-			const list = map.get(key) ?? [];
-			list.push(s);
-			map.set(key, list);
-		}
-		// newest-first inside each group
-		for (const list of map.values()) {
-			list.sort(
-				(a, b) =>
-					new Date(b.startedAt).getTime() -
-					new Date(a.startedAt).getTime()
-			);
-		}
-		return Array.from(map.entries()).sort((a, b) => {
-			const aTs = new Date(a[1][0]?.startedAt ?? 0).getTime();
-			const bTs = new Date(b[1][0]?.startedAt ?? 0).getTime();
-			return bTs - aTs;
-		});
-	}, [props.sessions]);
-
-	return (
-		<div className="rounded-md border">
-			{groups.length === 0 ? (
-				<div className="p-4 text-sm text-muted-foreground">
-					No replay sessions
-				</div>
-			) : (
-				<div className="divide-y">
-					{groups.map(([userId, sessions]) => {
-						const key = String(userId);
-						const display = sessions[0]?.userEmail ?? key;
-						return (
-							<details key={key} className="group">
-								<summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm">
-									<div className="min-w-0">
-										<div className="truncate font-medium">
-											{display}
-										</div>
-										<div className="truncate text-xs text-muted-foreground">
-											{key}
-										</div>
-									</div>
-									<div className="flex items-center gap-2">
-										{sessions.some(
-											(s) => s.captureBlocked
-										) ? (
-											<Badge variant="outline">
-												capture blocked
-											</Badge>
-										) : null}
-										{sessions.some((s) => s.hasError) ? (
-											<Badge variant="destructive">
-												error
-											</Badge>
-										) : null}
-										<div className="shrink-0 text-xs text-muted-foreground">
-											{sessions.length} replay session
-											{sessions.length === 1 ? "" : "s"}
-										</div>
-									</div>
-								</summary>
-								<div className="border-t bg-muted/20">
-									<table className="w-full text-sm">
-										<thead>
-											<tr className="text-muted-foreground">
-												<th className="px-4 py-2 text-left font-medium">
-													Started
-												</th>
-												<th className="px-4 py-2 text-left font-medium">
-													Build tag
-												</th>
-												<th className="px-4 py-2 text-left font-medium">
-													URL
-												</th>
-												<th className="px-4 py-2 text-left font-medium">
-													Errors
-												</th>
-												<th className="px-4 py-2 text-left font-medium">
-													Chunks
-												</th>
-											</tr>
-										</thead>
-										<tbody>
-											{sessions.map((s) => {
-												const started = new Date(
-													s.startedAt
-												);
-												return (
-													<tr
-														key={s.sessionId}
-														className="cursor-pointer border-t hover:bg-background"
-														onClick={() =>
-															props.onOpenSession(
-																s.sessionId
-															)
-														}
-													>
-														<td className="px-4 py-2">
-															<div className="font-medium">
-																{started.toLocaleString()}
-															</div>
-															<div className="text-xs text-muted-foreground">
-																{s.sessionId.slice(
-																	0,
-																	8
-																)}
-																…
-															</div>
-														</td>
-														<td className="max-w-[160px] truncate px-4 py-2 text-xs">
-															{s.workerVersionTag ??
-																"-"}
-														</td>
-														<td className="max-w-[520px] truncate px-4 py-2">
-															{s.lastUrl ??
-																s.initialUrl ??
-																"(unknown)"}
-														</td>
-														<td className="px-4 py-2">
-															{s.hasError ? (
-																<span className="inline-flex rounded bg-destructive px-2 py-0.5 text-xs text-destructive-foreground">
-																	yes
-																</span>
-															) : (
-																<span className="inline-flex rounded bg-secondary px-2 py-0.5 text-xs text-secondary-foreground">
-																	no
-																</span>
-															)}
-														</td>
-														<td className="px-4 py-2">
-															{s.chunkCount}
-														</td>
-													</tr>
-												);
-											})}
-										</tbody>
-									</table>
-								</div>
-							</details>
-						);
-					})}
-				</div>
-			)}
-		</div>
-	);
-}
 
 function TurretReplaySessionsPage() {
 	const navigate = useNavigate();
@@ -257,7 +75,7 @@ function TurretReplaySessionsPage() {
 	);
 
 	function applyFilters() {
-		navigate({
+		void navigate({
 			to: "/ts_admin/turret/replay-sessions",
 			search: {
 				...search,
@@ -268,7 +86,7 @@ function TurretReplaySessionsPage() {
 	}
 
 	function setGroupBy(groupBy: GroupBy) {
-		navigate({
+		void navigate({
 			to: "/ts_admin/turret/replay-sessions",
 			search: {
 				...search,
@@ -283,7 +101,7 @@ function TurretReplaySessionsPage() {
 			preset === "custom"
 				? { from: search.from, to: search.to }
 				: presetToRange(preset, now);
-		navigate({
+		void navigate({
 			to: "/ts_admin/turret/replay-sessions",
 			search: {
 				...search,
@@ -296,7 +114,7 @@ function TurretReplaySessionsPage() {
 	}
 
 	function setHasError(hasError: boolean) {
-		navigate({
+		void navigate({
 			to: "/ts_admin/turret/replay-sessions",
 			search: {
 				...search,
@@ -414,7 +232,7 @@ function TurretReplaySessionsPage() {
 										const nextFrom = fromLocalDatetimeValue(
 											e.target.value
 										);
-										navigate({
+										void navigate({
 											to: "/ts_admin/turret/replay-sessions",
 											search: {
 												...search,
@@ -433,7 +251,7 @@ function TurretReplaySessionsPage() {
 										const nextTo = fromLocalDatetimeValue(
 											e.target.value
 										);
-										navigate({
+										void navigate({
 											to: "/ts_admin/turret/replay-sessions",
 											search: {
 												...search,
@@ -454,7 +272,9 @@ function TurretReplaySessionsPage() {
 								value={qInput}
 								onChange={(e) => setQInput(e.target.value)}
 								onKeyDown={(e) => {
-									if (e.key === "Enter") applyFilters();
+									if (e.key === "Enter") {
+										applyFilters();
+									}
 								}}
 							/>
 							<Button type="button" onClick={applyFilters}>
@@ -503,149 +323,18 @@ function TurretReplaySessionsPage() {
 					</CardAction>
 				</CardHeader>
 				<CardContent>
-					{sessionsQuery.isLoading ? (
-						<div className="text-sm text-muted-foreground">
-							Loading…
-						</div>
-					) : sessionsQuery.isError ? (
-						<div className="text-sm text-destructive">
-							Failed to load replay sessions.
-						</div>
-					) : (sessionsQuery.data?.sessions.length ?? 0) === 0 ? (
-						<Empty>
-							<EmptyHeader>
-								<EmptyTitle>
-									No replay sessions found
-								</EmptyTitle>
-								<EmptyDescription>
-									Try widening your time range or clearing
-									filters.
-								</EmptyDescription>
-							</EmptyHeader>
-							<EmptyContent />
-						</Empty>
-					) : search.groupBy === "user" ? (
-						<GroupedReplaySessions
-							sessions={sessionsQuery.data?.sessions ?? []}
-							onOpenSession={(id: string) =>
-								navigate({
-									to: "/ts_admin/turret/replay-sessions/$sessionId",
-									params: { sessionId: id },
-								})
-							}
-						/>
-					) : (
-						<Table>
-							<TableHeader>
-								<TableRow>
-									<TableHead>Started</TableHead>
-									<TableHead>User</TableHead>
-									<TableHead>Journey</TableHead>
-									<TableHead>Build tag</TableHead>
-									<TableHead>URL</TableHead>
-									<TableHead>Errors</TableHead>
-									<TableHead>Chunks</TableHead>
-									<TableHead>Location</TableHead>
-								</TableRow>
-							</TableHeader>
-							<TableBody>
-								{(sessionsQuery.data?.sessions ?? []).map(
-									(s) => {
-										const started = new Date(s.startedAt);
-										return (
-											<TableRow
-												key={s.sessionId}
-												className="cursor-pointer"
-												onClick={() =>
-													navigate({
-														to: "/ts_admin/turret/replay-sessions/$sessionId",
-														params: {
-															sessionId:
-																s.sessionId,
-														},
-													})
-												}
-											>
-												<TableCell>
-													<div className="font-medium">
-														{started.toLocaleString()}
-													</div>
-													<div className="text-xs text-muted-foreground">
-														{s.sessionId.slice(
-															0,
-															8
-														)}
-														…
-													</div>
-												</TableCell>
-												<TableCell className="max-w-[220px]">
-													<div className="truncate font-medium">
-														{s.userEmail ??
-															s.userId}
-													</div>
-													{s.userEmail ? (
-														<div className="truncate text-xs text-muted-foreground">
-															{s.userId}
-														</div>
-													) : (
-														<div className="truncate text-xs text-muted-foreground">
-															(email storage
-															disabled)
-														</div>
-													)}
-												</TableCell>
-												<TableCell className="max-w-[160px]">
-													{s.journeyId ? (
-														<span className="truncate text-xs text-muted-foreground">
-															{s.journeyId.slice(
-																0,
-																8
-															)}
-															…
-														</span>
-													) : (
-														<span className="text-xs text-muted-foreground">
-															-
-														</span>
-													)}
-												</TableCell>
-												<TableCell className="max-w-[160px] truncate text-xs">
-													{s.workerVersionTag ?? "-"}
-												</TableCell>
-												<TableCell className="max-w-[360px] truncate">
-													{s.lastUrl ??
-														s.initialUrl ??
-														"(unknown)"}
-												</TableCell>
-
-												<TableCell>
-													{s.hasError ? (
-														<Badge variant="destructive">
-															yes
-														</Badge>
-													) : (
-														<Badge variant="secondary">
-															no
-														</Badge>
-													)}
-												</TableCell>
-												<TableCell>
-													{s.chunkCount}
-												</TableCell>
-												<TableCell>
-													<span className="text-sm">
-														{[s.country, s.colo]
-															.filter(Boolean)
-															.join(" /") || "-"}
-													</span>
-												</TableCell>
-											</TableRow>
-										);
-									}
-								)}
-							</TableBody>
-						</Table>
-					)}
+					<ReplaySessionsList
+						isLoading={sessionsQuery.isLoading}
+						isError={sessionsQuery.isError}
+						sessions={sessionsQuery.data?.sessions ?? []}
+						groupBy={search.groupBy}
+						onOpenSession={(id) => {
+							void navigate({
+								to: "/ts_admin/turret/replay-sessions/$sessionId",
+								params: { sessionId: id },
+							});
+						}}
+					/>
 
 					{sessionsQuery.data ? (
 						<div className="mt-4 flex items-center justify-between gap-3">

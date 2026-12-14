@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { productErrorSchema } from "../contracts/operation";
-import { isRecord } from "../lib/isRecord";
-import { hc, type ClientResponse } from "hono/client";
+import { hc } from "hono/client";
+import type { ClientResponse } from "hono/client";
 import type { SuccessStatusCode } from "hono/utils/http-status";
 import type { ApiType } from "../worker/api";
 
@@ -21,11 +21,17 @@ type ApiErrorPayload = {
 	message?: string;
 };
 
-type JsonResponseLike = {
-	ok: boolean;
-	status: number;
-	json(): Promise<unknown>;
-};
+type JsonResponseLike = Pick<Response, "ok" | "status" | "json">;
+
+const fallbackErrorPayloadSchema = z.object({
+	message: z.string().optional(),
+	error: z.string().optional(),
+});
+
+const jsonValueSchema = z.json();
+type JsonValue = z.infer<typeof jsonValueSchema>;
+
+type ParsedJsonResult = { ok: true; value: JsonValue } | { ok: false };
 
 class ApiError extends Error {
 	status: number;
@@ -41,14 +47,37 @@ class ApiError extends Error {
 	}
 }
 
-async function tryParseJson(
-	res: JsonResponseLike
-): Promise<unknown | undefined> {
+async function tryParseJson(res: JsonResponseLike): Promise<ParsedJsonResult> {
 	try {
-		return await res.json();
+		const raw: unknown = await res.json();
+		const parsed = jsonValueSchema.safeParse(raw);
+		if (!parsed.success) {
+			return { ok: false };
+		}
+		return { ok: true, value: parsed.data };
 	} catch {
-		return undefined;
+		return { ok: false };
 	}
+}
+
+function errorMessageFromPayload(
+	payload: JsonValue | undefined,
+	status: number
+): string {
+	const outcome = productErrorSchema.safeParse(payload);
+	if (outcome.success) {
+		return outcome.data.error.message;
+	}
+	const fallback = fallbackErrorPayloadSchema.safeParse(payload);
+	if (fallback.success) {
+		if (fallback.data.message !== undefined) {
+			return fallback.data.message;
+		}
+		if (fallback.data.error !== undefined) {
+			return fallback.data.error;
+		}
+	}
+	return `Request failed: ${status}`;
 }
 
 type SuccessJson<R> =
@@ -73,21 +102,12 @@ function jsonOrThrow<R extends JsonResponseLike, S extends z.ZodType>(
 function jsonOrThrow<R extends JsonResponseLike>(
 	res: R
 ): Promise<SuccessJson<R>>;
-async function jsonOrThrow(
-	res: JsonResponseLike,
-	schema?: z.ZodType
-): Promise<unknown> {
-	const payload = await tryParseJson(res);
+async function jsonOrThrow(res: JsonResponseLike, schema?: z.ZodType) {
+	const parsed = await tryParseJson(res);
+	const payload = parsed.ok ? parsed.value : undefined;
 	if (!res.ok) {
 		const outcome = productErrorSchema.safeParse(payload);
-		const apiPayload = isRecord(payload) ? payload : undefined;
-		const message = outcome.success
-			? outcome.data.error.message
-			: typeof apiPayload?.message === "string"
-				? apiPayload.message
-				: typeof apiPayload?.error === "string"
-					? apiPayload.error
-					: `Request failed: ${res.status}`;
+		const message = errorMessageFromPayload(payload, res.status);
 		const error = new ApiError({ message, status: res.status, payload });
 		if (outcome.success) {
 			error.code = outcome.data.error.code;
@@ -95,14 +115,17 @@ async function jsonOrThrow(
 		}
 		throw error;
 	}
-	if (payload === undefined)
+	if (!parsed.ok) {
 		throw new ApiError({
 			message: "The server returned an invalid JSON response.",
 			status: res.status,
 		});
-	if (schema) return schema.parse(payload);
+	}
+	if (schema) {
+		return schema.parse(parsed.value);
+	}
 	// RPC supplies the static contract; a schema additionally validates runtime data.
-	return payload;
+	return parsed.value;
 }
 
 export { apiClient, jsonOrThrow, ApiError };

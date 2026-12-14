@@ -1,4 +1,5 @@
 import { and, desc, eq, getTableColumns, sql } from "drizzle-orm";
+import type { z } from "zod";
 import { organizations, projects } from "../../bindings/d1/core/schema";
 import { createProjectSchema } from "./contracts";
 import { resourceIdSchema } from "../../contracts/operation";
@@ -8,17 +9,14 @@ import {
 	membershipPredicate,
 	requireMembership,
 } from "../organizations/authorization";
-import {
-	commandInput,
-	ProductError,
-	type OperationContext,
-} from "../shared/context";
+import { commandInput, ProductError } from "../shared/context";
+import type { OperationContext } from "../shared/context";
 import { matchedRows, readPage } from "../shared/paging";
 
 export async function listProjects(
 	context: OperationContext,
 	organizationId: string,
-	input: unknown = {}
+	input: z.input<typeof pageSchema> = {}
 ) {
 	commandInput(resourceIdSchema, organizationId);
 	const { offset } = commandInput(pageSchema, input);
@@ -40,7 +38,7 @@ export async function listProjects(
 export async function createProject(
 	context: OperationContext,
 	organizationId: string,
-	input: unknown
+	input: z.input<typeof createProjectSchema>
 ) {
 	commandInput(resourceIdSchema, organizationId);
 	const fields = commandInput(createProjectSchema, input);
@@ -68,10 +66,11 @@ export async function createProject(
 				)
 		)
 		.returning();
-	if (!rows[0])
+	if (!rows[0]) {
 		throw new ProductError(
 			"forbidden",
 			"Your access changed. Reload and try again."
 		);
+	}
 	return rows[0];
 }

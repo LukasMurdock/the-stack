@@ -14,7 +14,6 @@ import {
 	parseLoggedIn,
 	parseVersionBindings,
 	plainSecretNames,
-	type Preflight,
 	preflightProblems,
 	readinessProblem,
 	splitByValueSource,
@@ -24,6 +23,7 @@ import {
 	uploadedPreviewUrl,
 	uploadedVersionId,
 } from "../../scripts/lib/secrets-switch.ts";
+import type { Preflight } from "../../scripts/lib/secrets-switch.ts";
 import {
 	NEW_SECRET_BYTES,
 	newSecretValue,
@@ -47,6 +47,31 @@ const storeBindings = entries.map((entry) => ({
 	store_id: entry.store_id,
 	secret_name: entry.secret_name,
 }));
+
+function storeEntry(binding: string) {
+	return {
+		binding,
+		store_id: STORE,
+		secret_name: `${secretsStorePrefix}${binding}`,
+	};
+}
+
+type DeploymentVersion = {
+	readonly version_id: string;
+	readonly percentage: number;
+};
+
+function deploymentStatus(versions: ReadonlyArray<DeploymentVersion>): string {
+	return JSON.stringify({ id: "d", versions });
+}
+
+function readinessPayload(missingRequired: ReadonlyArray<string>): string {
+	return JSON.stringify({ ok: true, secrets: { missingRequired } });
+}
+
+function healthPayload(configuredMode: string, effectiveMode: string): string {
+	return JSON.stringify({ turret: { configuredMode, effectiveMode } });
+}
 
 test("the switch binds the template's productionSecretNames under the store prefix", () => {
 	assert.deepEqual(
@@ -102,22 +127,21 @@ test("only secrets the app mints get a random value, each above its minimum", ()
 	const values = new Set(Array.from({ length: 50 }, newSecretValue));
 	assert.equal(values.size, 50);
 	const length = Math.ceil((NEW_SECRET_BYTES * 4) / 3);
-	for (const value of values)
+	for (const value of values) {
 		assert.match(value, new RegExp(`^[A-Za-z0-9_-]{${length}}$`));
-	for (const spec of Object.values(workerSecrets))
-		if (spec.generated) assert.ok(length >= spec.lengthMin);
-	const entry = (binding: string) => ({
-		binding,
-		store_id: STORE,
-		secret_name: `${secretsStorePrefix}${binding}`,
-	});
+	}
+	for (const spec of Object.values(workerSecrets)) {
+		if (spec.generated) {
+			assert.ok(length >= spec.lengthMin);
+		}
+	}
 	const { generated, provided } = splitByValueSource(
 		[
 			"BETTER_AUTH_SECRET",
 			"RESEND_API_KEY",
 			"TURRET_SIGNING_KEY",
 			"GOOGLE_CLIENT_SECRET",
-		].map(entry)
+		].map(storeEntry)
 	);
 	assert.deepEqual(
 		generated.map((secret) => secret.binding),
@@ -132,14 +156,15 @@ test("only secrets the app mints get a random value, each above its minimum", ()
 test("Wrangler's output is read for credentials, traffic, bindings and bookmarks", () => {
 	assert.equal(parseLoggedIn('{"loggedIn":false}'), false);
 	assert.equal(parseLoggedIn('{"loggedIn":true,"email":"a@b.c"}'), true);
-	const status = (versions: unknown) => JSON.stringify({ id: "d", versions });
 	assert.equal(
-		activeVersion(status([{ version_id: VERSION, percentage: 100 }])),
+		activeVersion(
+			deploymentStatus([{ version_id: VERSION, percentage: 100 }])
+		),
 		VERSION
 	);
 	assert.equal(
 		activeVersion(
-			status([
+			deploymentStatus([
 				{ version_id: VERSION, percentage: 90 },
 				{ version_id: "other", percentage: 10 },
 			])
@@ -276,8 +301,9 @@ test("preflight refuses everything that would make the switch unsafe", () => {
 		),
 		/does not bind from the Store: LEGACY_TOKEN/,
 		/not 1400633f \(--expect-version\)/,
-	])
+	]) {
 		assert.match(problems, pattern);
+	}
 	assert.match(
 		preflightProblems({ ...ready, activeVersion: null }).join("\n"),
 		/not one version at 100%/
@@ -285,23 +311,19 @@ test("preflight refuses everything that would make the switch unsafe", () => {
 });
 
 test("anonymous probes: readiness lists no missing secret, Turret runs as configured", () => {
-	const readiness = (missingRequired: string[]) =>
-		JSON.stringify({ ok: true, secrets: { missingRequired } });
-	assert.equal(readinessProblem(200, readiness([])), null);
+	assert.equal(readinessProblem(200, readinessPayload([])), null);
 	assert.match(
-		readinessProblem(503, readiness(["BETTER_AUTH_SECRET"])) ?? "",
+		readinessProblem(503, readinessPayload(["BETTER_AUTH_SECRET"])) ?? "",
 		/503, secrets\.missingRequired \["BETTER_AUTH_SECRET"\]/
 	);
 	assert.match(
 		readinessProblem(502, "<html>Bad gateway</html>") ?? "",
 		/502 without secrets\.missingRequired/
 	);
-	const health = (configuredMode: string, effectiveMode: string) =>
-		JSON.stringify({ turret: { configuredMode, effectiveMode } });
-	assert.equal(turretProblem(health("full", "full")), null);
-	assert.equal(turretProblem(health("basic", "basic")), null);
+	assert.equal(turretProblem(healthPayload("full", "full")), null);
+	assert.equal(turretProblem(healthPayload("basic", "basic")), null);
 	assert.match(
-		turretProblem(health("full", "basic")) ?? "",
+		turretProblem(healthPayload("full", "basic")) ?? "",
 		/TURRET_SIGNING_KEY did not resolve/
 	);
 	assert.match(turretProblem("not json") ?? "", /no turret mode/);

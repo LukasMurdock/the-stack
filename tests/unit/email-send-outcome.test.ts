@@ -20,7 +20,7 @@ import { fakeKv } from "../helpers/fake-kv";
 const send = {
 	type: "reset-password",
 	provider: "cloudflare",
-	atMs: 1_000,
+	atMs: 1000,
 } as const;
 
 test("provider messages keep the cause and lose addresses, URLs and control characters", () => {
@@ -36,7 +36,7 @@ test("provider messages keep the cause and lose addresses, URLs and control char
 		),
 		"rejected [address] <[address]> see [url]"
 	);
-	const long = sanitizeProviderMessage("x".repeat(1_000));
+	const long = sanitizeProviderMessage("x".repeat(1000));
 	assert.equal(long.length, EMAIL_ERROR_MESSAGE_LENGTH_MAX);
 	assert.ok(long.endsWith("…"));
 	assert.equal(boundedErrorCode(undefined), null);
@@ -73,7 +73,7 @@ test("a failure records a sanitized message and code; non-Error throws are kept 
 
 test("every failure is written; a success only when it changes the outcome", async () => {
 	const failed = failedOutcome(send, { error: new Error("no"), code: "E" });
-	const accepted = acceptedOutcome({ ...send, atMs: 2_000 });
+	const accepted = acceptedOutcome({ ...send, atMs: 2000 });
 	assert.equal(needsWrite(null, failed), true);
 	assert.equal(needsWrite(failed, failed), true);
 	assert.equal(needsWrite(null, accepted), true);
@@ -83,31 +83,33 @@ test("every failure is written; a success only when it changes the outcome", asy
 	const store = fakeKv();
 	assert.equal(await recordEmailSendOutcome(store.kv, accepted), "written");
 	assert.equal(
-		await recordEmailSendOutcome(store.kv, { ...accepted, atMs: 3_000 }),
+		await recordEmailSendOutcome(store.kv, { ...accepted, atMs: 3000 }),
 		"unchanged"
 	);
 	assert.equal(store.putsCount(), 1);
-	assert.equal((await readLastSend(store.kv))?.atMs, 2_000);
+	assert.equal((await readLastSend(store.kv))?.atMs, 2000);
 	await recordEmailSendOutcome(store.kv, failed);
-	await recordEmailSendOutcome(store.kv, { ...failed, atMs: 4_000 });
+	await recordEmailSendOutcome(store.kv, { ...failed, atMs: 4000 });
 	assert.equal(store.putsCount(), 3);
-	assert.deepEqual(await readLastSend(store.kv), { ...failed, atMs: 4_000 });
+	assert.deepEqual(await readLastSend(store.kv), { ...failed, atMs: 4000 });
 });
 
 test("an unreadable record reads as none", async () => {
-	for (const raw of ["not json", JSON.stringify({ outcome: "maybe" })])
+	for (const raw of ["not json", JSON.stringify({ outcome: "maybe" })]) {
 		assert.equal(
 			await readLastSend(fakeKv({ [EMAIL_LAST_SEND_KEY]: raw }).kv),
 			null
 		);
+	}
 });
 
 test("a store failure is logged, not thrown", async (t) => {
-	const logged: string[] = [];
-	for (const method of ["log", "info", "warn", "error"] as const)
-		t.mock.method(console, method, (...args: unknown[]) => {
+	const logged: Array<string> = [];
+	for (const method of ["log", "info", "warn", "error"] as const) {
+		t.mock.method(console, method, (...args: Array<unknown>) => {
 			logged.push(JSON.stringify(args));
 		});
+	}
 	const failing = {
 		async get(): Promise<string | null> {
 			throw new Error("KV get limit");

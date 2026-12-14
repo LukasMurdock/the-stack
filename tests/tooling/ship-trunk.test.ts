@@ -1,224 +1,33 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import type { ReleaseIo } from "../../scripts/ci-wait.ts";
-import {
-	parseProofRecord,
-	PROOF_NOTES_REF,
-	type CurrentProofRecord,
-	type ProofRecord,
-	type ProofStep,
-	resolveTarget,
-	writeProof,
-} from "../../scripts/lib/proof.ts";
+import { PROOF_NOTES_REF, resolveTarget } from "../../scripts/lib/proof.ts";
 import { parseRemoteRefs } from "../../scripts/lib/trunk.ts";
+import { ship } from "../../scripts/ship.ts";
 import {
-	LIVE_WAIT_TIMEOUT_MS_DEFAULT,
-	ship,
-	type TrunkShipOptions,
-} from "../../scripts/ship.ts";
+	cloneOf,
+	commitFile,
+	config,
+	git,
+	nowIso,
+	prove,
+	pushed,
+	refsSnapshot,
+	refStatus,
+	remoteNote,
+	remoteRef,
+	runShipCli,
+	setup,
+	step,
+	trunk,
+	trunkIo,
+} from "./ship-trunk-harness.ts";
 
 // Methodology: origin is a real bare repository and the checkout a real clone,
 // so preconditions, the notes merge and the atomic push run real git. Only the
 // deploy (pnpm, node scripts/deploy.mjs) and production's HTTP are faked: the
 // fake deploy makes production serve its STACK_COMMIT.
-
-const SHIP_SCRIPT = path.resolve(import.meta.dirname, "../../scripts/ship.ts");
-const GIT_TIMEOUT_MS = 30_000;
-const nowIso = "2026-01-02T03:04:05.000Z";
-const config = {
-	vars: {
-		APP_URL: "https://app.test.dev/",
-		ADMIN_EMAIL: "admin@app.test.dev",
-	},
-};
-const trunk: TrunkShipOptions = {
-	mode: "trunk",
-	requireReviewsCount: 0,
-	dryRun: false,
-	liveTimeoutMs: LIVE_WAIT_TIMEOUT_MS_DEFAULT,
-};
-
-function git(cwd: string, ...args: string[]): string {
-	return execFileSync("git", args, {
-		cwd,
-		encoding: "utf8",
-		stdio: ["ignore", "pipe", "pipe"],
-		timeout: GIT_TIMEOUT_MS,
-	}).trim();
-}
-
-function configure(repo: string): void {
-	git(repo, "config", "user.name", "Test");
-	git(repo, "config", "user.email", "test@example.com");
-	git(repo, "config", "commit.gpgsign", "false");
-}
-
-function commitFile(repo: string, name: string, text: string): string {
-	writeFileSync(path.join(repo, name), text);
-	git(repo, "add", name);
-	git(repo, "commit", "--quiet", "-m", `Add ${name}`);
-	return git(repo, "rev-parse", "HEAD");
-}
-
-function step(name: ProofStep["name"], status: ProofStep["status"]): ProofStep {
-	return {
-		name,
-		command: ["pnpm", name],
-		status,
-		exitCode: status === "passed" ? 0 : 1,
-		durationMs: 10,
-		logPath: null,
-		logTail: "",
-	};
-}
-
-function prove(
-	repo: string,
-	rev: string,
-	overrides: Partial<CurrentProofRecord> = {}
-): void {
-	const target = resolveTarget(rev, repo);
-	writeProof(
-		{
-			schemaVersion: 2,
-			tool: { name: "proof", version: "2.0.0" },
-			commit: target.commit,
-			tree: target.tree,
-			result: "passed",
-			startedAt: nowIso,
-			finishedAt: nowIso,
-			durationMs: 30,
-			environment: {
-				node: "v24",
-				pnpm: "10",
-				platform: "linux",
-				arch: "x64",
-			},
-			steps: [
-				step("install", "passed"),
-				step("verify", "passed"),
-				step("deploy", "passed"),
-				step("e2e", "passed"),
-			],
-			reviews: [],
-			...overrides,
-		},
-		repo
-	);
-}
-
-type Repos = {
-	readonly directory: string;
-	readonly origin: string;
-	readonly work: string;
-	readonly base: string;
-	readonly head: string;
-};
-
-// origin/main at `base`; the checkout one proved commit (`head`) ahead.
-function setup(t: test.TestContext): Repos {
-	const directory = mkdtempSync(path.join(tmpdir(), "stack-ship-trunk-"));
-	t.after(() => rmSync(directory, { recursive: true, force: true }));
-	const origin = path.join(directory, "origin.git");
-	const work = path.join(directory, "work");
-	git(directory, "init", "--quiet", "--bare", "-b", "main", origin);
-	git(directory, "init", "--quiet", "-b", "main", work);
-	configure(work);
-	git(work, "remote", "add", "origin", origin);
-	const base = commitFile(work, "a.txt", "a\n");
-	git(work, "push", "--quiet", "origin", "main");
-	const head = commitFile(work, "b.txt", "b\n");
-	prove(work, "HEAD");
-	return { directory, origin, work, base, head };
-}
-
-function cloneOf(repos: Repos, name: string): string {
-	const clone = path.join(repos.directory, name);
-	git(repos.directory, "clone", "--quiet", repos.origin, clone);
-	configure(clone);
-	return clone;
-}
-
-function remoteRef(repos: Repos, ref: string): string | null {
-	const result = spawnSync("git", ["rev-parse", "--verify", "--quiet", ref], {
-		cwd: repos.origin,
-		encoding: "utf8",
-	});
-	return result.status === 0 ? result.stdout.trim() : null;
-}
-
-function remoteNote(repos: Repos, commit: string): ProofRecord {
-	return parseProofRecord(
-		git(repos.origin, "notes", `--ref=${PROOF_NOTES_REF}`, "show", commit)
-	);
-}
-
-function refsSnapshot(repo: string): string {
-	return git(repo, "for-each-ref", "--format=%(refname) %(objectname)");
-}
-
-// git runs for real in the checkout; pnpm/node are recorded and succeed.
-function trunkIo(
-	work: string,
-	servedAtStart: string | null,
-	readiness: unknown = {}
-) {
-	const calls: string[] = [];
-	const lines: string[] = [];
-	const deployCommits: string[] = [];
-	let served = servedAtStart;
-	let clockMs = 0;
-	const io: ReleaseIo & {
-		calls: string[];
-		lines: string[];
-		deployCommits: string[];
-	} = {
-		calls,
-		lines,
-		deployCommits,
-		exec(command, args, options) {
-			calls.push([command, ...args].join(" "));
-			if (command !== "git") {
-				const commit = options.env?.STACK_COMMIT;
-				if (commit !== undefined) {
-					deployCommits.push(commit);
-					served = commit;
-				}
-				return { status: 0, stdout: "", stderr: "" };
-			}
-			const result = spawnSync("git", args, {
-				cwd: work,
-				encoding: "utf8",
-				timeout: GIT_TIMEOUT_MS,
-			});
-			return {
-				status: result.status ?? 1,
-				stdout: result.stdout,
-				stderr: result.stderr,
-			};
-		},
-		async fetch(url) {
-			calls.push(`fetch ${url}`);
-			if (url.endsWith("/api/readiness")) return Response.json(readiness);
-			return Response.json({ ok: true, commit: served, version: "v-1" });
-		},
-		async sleep(durationMs) {
-			clockMs += durationMs;
-		},
-		nowMs: () => clockMs,
-		log(line) {
-			lines.push(line);
-		},
-	};
-	return io;
-}
-
-const pushed = (io: { calls: string[] }) =>
-	io.calls.some((call) => call.startsWith("git push"));
 
 test("trunk ship pushes HEAD and its proof note atomically, deploys it and waits until live", async (t) => {
 	const repos = setup(t);
@@ -363,16 +172,7 @@ test("trunk ship merges diverged remote notes and keeps one valid note per commi
 	// Strategy ours: the local record for the commit both sides noted.
 	assert.equal(remoteNote(repos, repos.base).durationMs, 222);
 	assert.equal(remoteRef(repos, "refs/notes/proof-incoming"), null);
-	assert.equal(
-		spawnSync(
-			"git",
-			["rev-parse", "--verify", "--quiet", "refs/notes/proof-incoming"],
-			{
-				cwd: repos.work,
-			}
-		).status,
-		1
-	);
+	assert.equal(refStatus(repos.work, "refs/notes/proof-incoming"), 1);
 });
 
 test("trunk ship rerun after landing skips the push, and skips the deploy once live", async (t) => {
@@ -380,8 +180,9 @@ test("trunk ship rerun after landing skips the push, and skips the deploy once l
 	// First run lands, but production never serves the commit (deploy failed).
 	const failing = trunkIo(repos.work, repos.base);
 	failing.exec = ((exec) => (command, args, options) => {
-		if (command === "node")
+		if (command === "node") {
 			return { status: 1, stdout: "", stderr: "deploy failed" };
+		}
 		return exec(command, args, options);
 	})(failing.exec);
 	await assert.rejects(
@@ -440,8 +241,9 @@ test("trunk ship --dry-run prints the preconditions and plan and changes nothing
 		"proof",
 		"fast-forward",
 		"production origin",
-	])
+	]) {
 		assert.match(output, new RegExp(`ok {4}${name}: `));
+	}
 	assert.match(
 		output,
 		/1\. fetch origin's refs\/notes\/proof .* merge it \(strategy ours\)/
@@ -503,13 +305,7 @@ test("git ls-remote output parses into origin's main and notes heads", () => {
 // run reports that precondition and exits 1 after printing the full plan.
 test("node scripts/ship.ts: help, bad arguments and --dry-run in a proved checkout", (t) => {
 	const repos = setup(t);
-	const run = (args: string[]) =>
-		spawnSync(process.execPath, [SHIP_SCRIPT, ...args], {
-			cwd: repos.work,
-			encoding: "utf8",
-			timeout: 60_000,
-		});
-	const help = run(["--help"]);
+	const help = runShipCli(repos.work, ["--help"]);
 	assert.equal(help.status, 0, help.stderr);
 	assert.match(help.stdout, /^Usage: pnpm ship \[--dry-run\]/);
 	assert.ok(
@@ -517,12 +313,12 @@ test("node scripts/ship.ts: help, bad arguments and --dry-run in a proved checko
 			help.stdout.indexOf("Pull request (<pr>")
 	);
 
-	const bad = run(["--dry-run", "7"]);
+	const bad = runShipCli(repos.work, ["--dry-run", "7"]);
 	assert.equal(bad.status, 2);
 	assert.match(bad.stderr, /--dry-run only applies to trunk mode/);
 
 	const before = [refsSnapshot(repos.work), refsSnapshot(repos.origin)];
-	const dryRun = run(["--dry-run"]);
+	const dryRun = runShipCli(repos.work, ["--dry-run"]);
 	assert.equal(dryRun.status, 1, dryRun.stderr);
 	assert.match(dryRun.stdout, new RegExp(`Dry run for ${repos.head}`));
 	assert.match(dryRun.stdout, /ok {4}clean tree/);

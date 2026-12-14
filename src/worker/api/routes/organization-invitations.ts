@@ -1,6 +1,14 @@
 import { pageSchema } from "../../../contracts/pagination";
 import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
-import * as contracts from "../../../contracts/organizations";
+import {
+	acceptInvitationSchema,
+	acknowledgementSchema,
+	invitationResponseSchema,
+	invitationsResponseSchema,
+	inviteMemberSchema,
+	organizationResponseSchema,
+	registerInvitationSchema,
+} from "../../../contracts/organizations";
 import {
 	resourceIdSchema,
 	productErrorSchema,
@@ -11,9 +19,15 @@ import {
 	limitBody,
 	operationErrorHandler,
 	validationHook,
-	type OperationEnv,
 } from "./_shared/operation-http";
-import * as organizations from "../../../features/organizations/invitations";
+import type { OperationEnv } from "./_shared/operation-http";
+import {
+	acceptInvitation,
+	invitationRegistration,
+	inviteMember,
+	listInvitations,
+	revokeInvitation,
+} from "../../../features/organizations/invitations";
 import { createAuth } from "../../auth";
 import { makeCoreDb } from "../../../bindings/d1/core/db";
 import { ProductError } from "../../../features/shared/context";
@@ -39,7 +53,7 @@ const getInvitations = createRoute({
 			description: "Pending invitations",
 			content: {
 				"application/json": {
-					schema: contracts.invitationsResponseSchema,
+					schema: invitationsResponseSchema,
 				},
 			},
 		},
@@ -56,7 +70,7 @@ const postInvitations = createRoute({
 		body: {
 			required: true,
 			content: {
-				"application/json": { schema: contracts.inviteMemberSchema },
+				"application/json": { schema: inviteMemberSchema },
 			},
 		},
 	},
@@ -65,7 +79,7 @@ const postInvitations = createRoute({
 			description: "Success",
 			content: {
 				"application/json": {
-					schema: contracts.invitationResponseSchema,
+					schema: invitationResponseSchema,
 				},
 			},
 		},
@@ -82,7 +96,7 @@ const deleteInvitation = createRoute({
 		200: {
 			description: "Success",
 			content: {
-				"application/json": { schema: contracts.acknowledgementSchema },
+				"application/json": { schema: acknowledgementSchema },
 			},
 		},
 		...errorResponses,
@@ -98,7 +112,7 @@ const postAccept = createRoute({
 			required: true,
 			content: {
 				"application/json": {
-					schema: contracts.acceptInvitationSchema,
+					schema: acceptInvitationSchema,
 				},
 			},
 		},
@@ -108,7 +122,7 @@ const postAccept = createRoute({
 			description: "Success",
 			content: {
 				"application/json": {
-					schema: contracts.organizationResponseSchema,
+					schema: organizationResponseSchema,
 				},
 			},
 		},
@@ -125,7 +139,7 @@ const postRegister = createRoute({
 			required: true,
 			content: {
 				"application/json": {
-					schema: contracts.registerInvitationSchema,
+					schema: registerInvitationSchema,
 				},
 			},
 		},
@@ -136,7 +150,7 @@ const postRegister = createRoute({
 			description:
 				"Account created; verify email before accepting the invitation",
 			content: {
-				"application/json": { schema: contracts.acknowledgementSchema },
+				"application/json": { schema: acknowledgementSchema },
 			},
 		},
 		...errorResponses,
@@ -159,16 +173,16 @@ const postRegister = createRoute({
 export const routes = app
 	.openapi(postRegister, async (c) => {
 		c.header("Cache-Control", "no-store");
-		if (requiredSameOrigin(c.env.APP_URL, c.req.raw))
+		if (requiredSameOrigin(c.env.APP_URL, c.req.raw)) {
 			throw new ProductError(
 				"forbidden",
 				"Use the application origin for this request."
 			);
-		const { email, name, password } =
-			await organizations.invitationRegistration(
-				makeCoreDb(c.env.CORE_DB),
-				c.req.valid("json")
-			);
+		}
+		const { email, name, password } = await invitationRegistration(
+			makeCoreDb(c.env.CORE_DB),
+			c.req.valid("json")
+		);
 		// Keep ordinary signup policy intact. Only this validated invitation request
 		// uses Better Auth's HTTP handler, including its rate limits and hooks.
 		const auth = createAuth(
@@ -185,13 +199,16 @@ export const routes = app
 				body: JSON.stringify({ email, name, password }),
 			})
 		);
-		if (!response.ok) return response;
-		for (const cookie of response.headers.getSetCookie())
+		if (!response.ok) {
+			return response;
+		}
+		for (const cookie of response.headers.getSetCookie()) {
 			c.header("Set-Cookie", cookie, { append: true });
+		}
 		return c.json({ ok: true as const }, 200);
 	})
 	.openapi(getInvitations, async (c) => {
-		const { rows, page } = await organizations.listInvitations(
+		const { rows, page } = await listInvitations(
 			c.get("operation"),
 			c.req.valid("param").organizationId,
 			c.req.valid("query")
@@ -201,7 +218,7 @@ export const routes = app
 	.openapi(postInvitations, async (c) =>
 		c.json(
 			{
-				invitation: await organizations.inviteMember(
+				invitation: await inviteMember(
 					c.get("operation"),
 					c.req.valid("param").organizationId,
 					c.req.valid("json")
@@ -212,7 +229,7 @@ export const routes = app
 	)
 	.openapi(deleteInvitation, async (c) => {
 		const p = c.req.valid("param");
-		await organizations.revokeInvitation(
+		await revokeInvitation(
 			c.get("operation"),
 			p.organizationId,
 			p.invitationId
@@ -222,7 +239,7 @@ export const routes = app
 	.openapi(postAccept, async (c) =>
 		c.json(
 			{
-				organization: await organizations.acceptInvitation(
+				organization: await acceptInvitation(
 					c.get("operation"),
 					c.req.valid("json")
 				),

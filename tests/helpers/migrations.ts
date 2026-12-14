@@ -13,7 +13,9 @@ const images = new Map<string, Buffer>();
 
 // Execute unchanged migrations with D1's historical double-quoted-string behavior.
 // Reopen the resulting image with the existing SQLite D1 adapter for fast isolated tests.
-export function migratedSqlite(...names: DatabaseName[]): Database.Database {
+export function migratedSqlite(
+	...names: Array<DatabaseName>
+): Database.Database {
 	const key = names.join(",");
 	let image = images.get(key);
 	if (!image) {
@@ -28,10 +30,11 @@ export function migratedSqlite(...names: DatabaseName[]): Database.Database {
 					const migrations = migrationDirectory(name);
 					for (const filename of readdirSync(migrations)
 						.filter((name) => name.endsWith(".sql"))
-						.sort())
+						.sort()) {
 						sqlite.exec(
 							readFileSync(new URL(filename, migrations), "utf8")
 						);
+					}
 				}
 			} finally {
 				sqlite.close();

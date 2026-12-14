@@ -215,8 +215,9 @@ try {
 	}
 
 	const [firstUser] = demoUsers;
-	if (firstUser === undefined)
+	if (firstUser === undefined) {
 		throw new Error("Invariant violated: demo users are declared above.");
+	}
 	insertFeedback.run(
 		crypto.randomUUID(),
 		"velocity-session-1-1",

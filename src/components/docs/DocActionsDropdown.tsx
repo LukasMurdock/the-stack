@@ -1,4 +1,4 @@
-import * as React from "react";
+import { useCallback, useMemo, useState } from "react";
 
 import {
 	DropdownMenu,
@@ -19,9 +19,11 @@ type DocActionsDropdownProps = {
 };
 
 export function DocActionsDropdown({ url }: DocActionsDropdownProps) {
-	const [copyStatus, setCopyStatus] = React.useState("Copy Markdown");
-	const absoluteUrl = React.useMemo(() => {
-		if (typeof window === "undefined") return url;
+	const [copyStatus, setCopyStatus] = useState("Copy Markdown");
+	const absoluteUrl = useMemo(() => {
+		if (typeof window === "undefined") {
+			return url;
+		}
 		try {
 			return new URL(url, window.location.origin).href;
 		} catch {
@@ -29,18 +31,19 @@ export function DocActionsDropdown({ url }: DocActionsDropdownProps) {
 		}
 	}, [url]);
 
-	const fetchMarkdown = React.useCallback(async () => {
+	const fetchMarkdown = useCallback(async () => {
 		try {
 			const response = await fetch(absoluteUrl);
-			if (!response.ok) return null;
+			if (!response.ok) {
+				return null;
+			}
 			return await response.text();
-		} catch (error) {
-			console.error("Failed to fetch markdown content:", error);
+		} catch {
 			return null;
 		}
 	}, [absoluteUrl]);
 
-	const handleAskGPT = React.useCallback(() => {
+	const handleAskGPT = useCallback(() => {
 		const content = encodeURIComponent(
 			"Please read the contents from the following link so i can ask question about it: " +
 				absoluteUrl
@@ -52,7 +55,7 @@ export function DocActionsDropdown({ url }: DocActionsDropdownProps) {
 		);
 	}, [absoluteUrl]);
 
-	const handleAskClaude = React.useCallback(() => {
+	const handleAskClaude = useCallback(() => {
 		const content = encodeURIComponent(
 			"Please read the contents from the following link so i can ask question about it: " +
 				absoluteUrl
@@ -64,7 +67,7 @@ export function DocActionsDropdown({ url }: DocActionsDropdownProps) {
 		);
 	}, [absoluteUrl]);
 
-	const handleCopyMarkdown = React.useCallback(async () => {
+	const handleCopyMarkdown = useCallback(async () => {
 		const markdownContent = await fetchMarkdown();
 		if (!markdownContent) {
 			setCopyStatus("Failed");
@@ -75,13 +78,12 @@ export function DocActionsDropdown({ url }: DocActionsDropdownProps) {
 			await navigator.clipboard.writeText(markdownContent);
 			setCopyStatus("Copied!");
 			window.setTimeout(() => setCopyStatus("Copy Markdown"), 2000);
-		} catch (error) {
-			console.error("Failed to copy to clipboard:", error);
+		} catch {
 			setCopyStatus("Failed");
 		}
 	}, [fetchMarkdown]);
 
-	const handleViewMarkdown = React.useCallback(() => {
+	const handleViewMarkdown = useCallback(() => {
 		window.open(absoluteUrl, "_blank", "noopener,noreferrer");
 	}, [absoluteUrl]);
 

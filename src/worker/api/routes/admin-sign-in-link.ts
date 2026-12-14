@@ -15,16 +15,16 @@ import {
 	operationErrorHandler,
 	requireAdmin,
 	validationHook,
-	type OperationEnv,
 } from "./_shared/operation-http";
+import type { OperationEnv } from "./_shared/operation-http";
 
 // One link per person per minute, so a double click or a stolen admin session
 // cannot flood someone's inbox. KV's shortest expiry is also 60 seconds, so
 // the record removes itself. KV is eventually consistent across locations:
 // this bounds an administrator's repeated clicks, not a distributed attack.
 export const SIGN_IN_LINK_COOLDOWN_SECONDS = 60;
-const SIGN_IN_LINK_COOLDOWN_MS = SIGN_IN_LINK_COOLDOWN_SECONDS * 1_000;
-const MS_PER_SECOND = 1_000;
+const SIGN_IN_LINK_COOLDOWN_MS = SIGN_IN_LINK_COOLDOWN_SECONDS * 1000;
+const MS_PER_SECOND = 1000;
 // The React app's reset form, mounted under /app
 // (src/react-app/features/auth/PasswordResetPage.tsx builds the same URL).
 const RESET_PASSWORD_PATH = "/app/reset-password";
@@ -58,20 +58,23 @@ export const routes = app.openapi(postSignInLink, async (c) => {
 	const { userId } = c.req.valid("param");
 	const operation = c.get("operation");
 	const email = emailReadiness(c.env);
-	if (email.delivery === "unavailable")
+	if (email.delivery === "unavailable") {
 		throw new ProductError(
 			"unavailable",
 			`Email cannot be sent: ${email.reason}`
 		);
+	}
 	const user = await findUser(operation.db, userId);
-	if (user === undefined)
+	if (user === undefined) {
 		throw new ProductError("not_found", "User not found.");
+	}
 	const nowMs = Date.now();
-	if (isBanned(user, nowMs))
+	if (isBanned(user, nowMs)) {
 		throw new ProductError(
 			"conflict",
 			`${user.email} is banned. Unban them before sending a sign-in link.`
 		);
+	}
 	const remainingSeconds = await cooldownRemainingSeconds(
 		c.env.CORE_KV,
 		userId,
@@ -123,8 +126,12 @@ async function findUser(
 
 // Better Auth lifts a ban whose expiry has passed at the next sign-in.
 function isBanned(user: TargetUser, nowMs: number): boolean {
-	if (user.banned !== true) return false;
-	if (user.banExpires === null) return true;
+	if (user.banned !== true) {
+		return false;
+	}
+	if (user.banExpires === null) {
+		return true;
+	}
 	return user.banExpires.getTime() > nowMs;
 }
 
@@ -136,11 +143,17 @@ async function cooldownRemainingSeconds(
 	nowMs: number
 ): Promise<number> {
 	const raw = await store.get(signInLinkCooldownKey(userId));
-	if (raw === null) return 0;
+	if (raw === null) {
+		return 0;
+	}
 	const sentAtMs = Number(raw);
-	if (!Number.isSafeInteger(sentAtMs)) return 0;
+	if (!Number.isSafeInteger(sentAtMs)) {
+		return 0;
+	}
 	const remainingMs = sentAtMs + SIGN_IN_LINK_COOLDOWN_MS - nowMs;
-	if (remainingMs <= 0) return 0;
+	if (remainingMs <= 0) {
+		return 0;
+	}
 	return Math.min(
 		SIGN_IN_LINK_COOLDOWN_SECONDS,
 		Math.ceil(remainingMs / MS_PER_SECOND)

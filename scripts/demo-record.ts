@@ -2,7 +2,8 @@
 // isolated per-port state as `pnpm test:e2e`, and writes the recording where
 // a human can open it. Also writes an .mp4 when ffmpeg is installed.
 
-import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import {
 	copyFileSync,
 	mkdirSync,
@@ -13,7 +14,6 @@ import {
 } from "node:fs";
 import path from "node:path";
 import {
-	type Command,
 	CommandError,
 	errorCode,
 	isEntryPoint,
@@ -21,6 +21,7 @@ import {
 	runCli,
 	UsageError,
 } from "./lib/cli.ts";
+import type { Command } from "./lib/cli.ts";
 
 export const SPEC_DIRECTORY = path.join("tests", "e2e");
 export const RECORDINGS_DIRECTORY = path.join(".wrangler", "recordings");
@@ -51,26 +52,35 @@ export type DemoRecordOptions = {
 
 // STACK_E2E_VIDEO, read by playwright.config.ts: "1" records every test.
 export function parseDemoVideoEnv(value: string | undefined): boolean {
-	if (value === undefined || value === "" || value === "0") return false;
-	if (value === "1") return true;
+	if (value === undefined || value === "" || value === "0") {
+		return false;
+	}
+	if (value === "1") {
+		return true;
+	}
 	throw new Error(`STACK_E2E_VIDEO must be 1 or unset, got "${value}".`);
 }
 
 export function parseDemoRecordOptions(
-	argv: readonly string[],
+	argv: ReadonlyArray<string>,
 	root: string
 ): Command<DemoRecordOptions> {
 	const { values, positionals } = parseCommandLine(argv, {
 		out: { type: "string" },
 		help: { type: "boolean", short: "h" },
 	});
-	if (values.help === true) return { kind: "help" };
+	if (values.help === true) {
+		return { kind: "help" };
+	}
 	const [specText, ...extra] = positionals;
-	if (specText === undefined) throw new UsageError("Give a spec to record.");
-	if (extra.length > 0)
+	if (specText === undefined) {
+		throw new UsageError("Give a spec to record.");
+	}
+	if (extra.length > 0) {
 		throw new UsageError(
 			`Record one spec at a time; got ${positionals.length}.`
 		);
+	}
 	const match = /^(.+?)(?::(\d+))?$/.exec(specText);
 	const file = resolveSpec(match?.[1] ?? specText, root);
 	const line = match?.[2];
@@ -81,8 +91,9 @@ export function parseDemoRecordOptions(
 			RECORDINGS_DIRECTORY,
 			`${name}${line === undefined ? "" : `-${line}`}.webm`
 		);
-	if (path.extname(out) !== ".webm")
+	if (path.extname(out) !== ".webm") {
 		throw new UsageError(`--out must end in .webm, got "${out}".`);
+	}
 	return {
 		kind: "run",
 		options: { spec: line === undefined ? file : `${file}:${line}`, out },
@@ -94,9 +105,15 @@ function resolveSpec(value: string, root: string): string {
 	const candidates = [value, path.join(SPEC_DIRECTORY, `${value}.spec.ts`)];
 	for (const candidate of candidates) {
 		const relative = path.relative(root, path.resolve(root, candidate));
-		if (!relative.startsWith(`${SPEC_DIRECTORY}${path.sep}`)) continue;
-		if (!relative.endsWith(".spec.ts")) continue;
-		if (isFile(path.join(root, relative))) return relative;
+		if (!relative.startsWith(`${SPEC_DIRECTORY}${path.sep}`)) {
+			continue;
+		}
+		if (!relative.endsWith(".spec.ts")) {
+			continue;
+		}
+		if (isFile(path.join(root, relative))) {
+			return relative;
+		}
 	}
 	throw new UsageError(
 		`No spec "${value}" in ${SPEC_DIRECTORY}. Specs: ${listSpecs(root).join(", ")}.`
@@ -107,12 +124,14 @@ function isFile(file: string): boolean {
 	try {
 		return statSync(file).isFile();
 	} catch (error: unknown) {
-		if (errorCode(error) === "ENOENT") return false;
+		if (errorCode(error) === "ENOENT") {
+			return false;
+		}
 		throw error;
 	}
 }
 
-function listSpecs(root: string): string[] {
+function listSpecs(root: string): Array<string> {
 	return readdirSync(path.join(root, SPEC_DIRECTORY))
 		.filter((name) => name.endsWith(".spec.ts"))
 		.map((name) => name.slice(0, -".spec.ts".length))
@@ -132,33 +151,38 @@ export async function demoRecord(options: DemoRecordOptions): Promise<void> {
 	);
 	const videos = findVideos(outputDir);
 	const written = writeRecordings(videos, options.out);
-	if (exitCode !== 0)
+	if (exitCode !== 0) {
 		throw new CommandError(
 			`The spec failed (exit ${exitCode}); ${written.length} recording(s) of the run were still written. Traces are in ${outputDir}.`
 		);
+	}
 	rmSync(outputDir, { recursive: true, force: true });
-	if (written.length === 0)
+	if (written.length === 0) {
 		throw new CommandError(
 			`No test in ${options.spec} ran, so nothing was recorded.`
 		);
+	}
 }
 
 // Playwright writes <outputDir>/<test>/video.webm; sorted for stable names.
-export function findVideos(outputDir: string): string[] {
+export function findVideos(outputDir: string): Array<string> {
 	const videos = readdirSync(outputDir, { recursive: true, encoding: "utf8" })
 		.filter((name) => name.endsWith(".webm"))
 		.sort()
 		.map((name) => path.join(outputDir, name));
-	if (videos.length > RECORDINGS_MAX)
+	if (videos.length > RECORDINGS_MAX) {
 		throw new CommandError(
 			`The spec produced ${videos.length} videos; record at most ${RECORDINGS_MAX} (pick one test with <spec>:<line>).`
 		);
+	}
 	return videos;
 }
 
 // One video keeps the requested name; several are numbered after it.
-export function recordingNames(out: string, count: number): string[] {
-	if (count === 1) return [out];
+export function recordingNames(out: string, count: number): Array<string> {
+	if (count === 1) {
+		return [out];
+	}
 	const stem = out.slice(0, -".webm".length);
 	return Array.from(
 		{ length: count },
@@ -166,20 +190,27 @@ export function recordingNames(out: string, count: number): string[] {
 	);
 }
 
-function writeRecordings(videos: readonly string[], out: string): string[] {
+function writeRecordings(
+	videos: ReadonlyArray<string>,
+	out: string
+): Array<string> {
 	const names = recordingNames(out, videos.length);
 	const ffmpeg = ffmpegAvailable();
 	mkdirSync(path.dirname(out), { recursive: true });
 	for (const [index, video] of videos.entries()) {
 		const name = names[index];
-		if (name === undefined)
+		if (name === undefined) {
 			throw new Error("Invariant violated: one name per video.");
+		}
 		copyFileSync(video, name);
 		process.stdout.write(`Recorded ${name} (${kilobytes(name)} KB)\n`);
-		if (ffmpeg) convertToMp4(name);
+		if (ffmpeg) {
+			convertToMp4(name);
+		}
 	}
-	if (!ffmpeg && videos.length > 0)
+	if (!ffmpeg && videos.length > 0) {
 		process.stdout.write("ffmpeg is not on PATH; skipped the .mp4 copy.\n");
+	}
 	return names.slice(0, videos.length);
 }
 
@@ -188,8 +219,12 @@ function ffmpegAvailable(): boolean {
 		stdio: "ignore",
 		timeout: FFMPEG_PROBE_TIMEOUT_MS,
 	});
-	if (errorCode(probe.error) === "ENOENT") return false;
-	if (probe.error !== undefined) throw probe.error;
+	if (errorCode(probe.error) === "ENOENT") {
+		return false;
+	}
+	if (probe.error !== undefined) {
+		throw probe.error;
+	}
 	return probe.status === 0;
 }
 
@@ -217,16 +252,19 @@ function convertToMp4(webm: string): void {
 			timeout: FFMPEG_CONVERT_TIMEOUT_MS,
 		}
 	);
-	if (result.error !== undefined) throw result.error;
-	if (result.status !== 0)
+	if (result.error !== undefined) {
+		throw result.error;
+	}
+	if (result.status !== 0) {
 		throw new CommandError(
 			`ffmpeg could not convert ${webm} (exit ${result.status}).`
 		);
+	}
 	process.stdout.write(`Converted ${mp4} (${kilobytes(mp4)} KB)\n`);
 }
 
 function kilobytes(file: string): number {
-	return Math.round(statSync(file).size / 1_024);
+	return Math.round(statSync(file).size / 1024);
 }
 
 function runToExit(child: ChildProcess, timeoutMs: number): Promise<number> {
@@ -250,10 +288,11 @@ function runToExit(child: ChildProcess, timeoutMs: number): Promise<number> {
 	});
 }
 
-if (isEntryPoint(import.meta.url))
+if (isEntryPoint(import.meta.url)) {
 	await runCli({
 		usage: DEMO_RECORD_USAGE,
 		parse: () =>
 			parseDemoRecordOptions(process.argv.slice(2), process.cwd()),
 		run: demoRecord,
 	});
+}

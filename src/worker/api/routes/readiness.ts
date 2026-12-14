@@ -3,8 +3,8 @@ import type { Bindings } from "../../index";
 import {
 	EMAIL_DEPENDENT_FEATURES,
 	describeEmailDelivery,
-	type EmailDelivery,
 } from "../../../contracts/email-delivery";
+import type { EmailDelivery } from "../../../contracts/email-delivery";
 import { publicLastSendSchema } from "../../../contracts/email-send-outcome";
 import { readLastSend } from "../../email/send-outcome";
 import { flagBindingStatus } from "../../flags";
@@ -78,8 +78,9 @@ export function emailReadiness(
 		sendEmailBinding: env.SEND_EMAIL ? "present" : "absent",
 		resendApiKey: env.RESEND_API_KEY?.trim() ? "present" : "absent",
 	});
-	if (delivery.delivery === "unavailable")
+	if (delivery.delivery === "unavailable") {
 		return { ...delivery, disabled: [...EMAIL_DEPENDENT_FEATURES] };
+	}
 	return delivery;
 }
 
@@ -89,10 +90,13 @@ async function lastSendReadiness(
 ): Promise<z.infer<typeof publicLastSendSchema> | null> {
 	try {
 		const lastSend = await readLastSend(env.CORE_KV);
-		if (lastSend === null) return null;
+		if (lastSend === null) {
+			return null;
+		}
 		const { outcome, atMs, code } = lastSend;
 		return { outcome, atMs, code };
 	} catch (error: unknown) {
+		// oxlint-disable-next-line no-console -- readiness fallback observed by Cloudflare logs and tests
 		console.error("readiness could not read the last email send", error);
 		return null;
 	}
@@ -106,8 +110,9 @@ export const routes = app.openapi(getReadiness, async (c) => {
 	};
 	const flags = flagBindingStatus(c.env.FLAGS);
 	const secrets = { missingRequired: [...missingRequiredSecrets(c.env)] };
-	if (secrets.missingRequired.length > 0)
+	if (secrets.missingRequired.length > 0) {
 		return c.json({ ok: false, email, flags, secrets }, 503);
+	}
 	try {
 		// Compile a query over required application columns without reading user
 		// data. A live binding alone does not prove migrations were applied.

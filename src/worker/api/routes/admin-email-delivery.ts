@@ -7,8 +7,8 @@ import {
 	operationErrorHandler,
 	requireAdmin,
 	validationHook,
-	type OperationEnv,
 } from "./_shared/operation-http";
+import type { OperationEnv } from "./_shared/operation-http";
 
 const app = new OpenAPIHono<OperationEnv>({ defaultHook: validationHook });
 app.onError(operationErrorHandler);

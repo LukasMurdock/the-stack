@@ -1,32 +1,62 @@
+import { z } from "zod";
 import { getTurretContext } from "./context";
 import { turretReportReplaySessionError } from "./ingest";
 
 type ErrorReportSource = "react-query" | "router" | "window";
 
+type ErrorReportExtra = {
+	kind?: string;
+	filename?: string;
+	lineno?: number;
+	colno?: number;
+	href?: string;
+	componentStack?: string | null;
+	queryKey?: ReadonlyArray<unknown>;
+	mutationKey?: ReadonlyArray<unknown>;
+};
+
 type ReportErrorOptions = {
 	source: ErrorReportSource;
 	tags?: Record<string, string>;
-	extra?: Record<string, unknown>;
+	extra?: ErrorReportExtra;
 };
 
-function normalizeError(error: unknown): { message: string; stack?: string } {
-	if (error instanceof Error) {
+type NormalizedError = {
+	message: string;
+	stack?: string;
+};
+
+function normalizeError(cause: unknown): NormalizedError {
+	if (cause instanceof Error) {
 		return {
-			message: error.message,
-			stack: error.stack,
+			message: cause.message,
+			stack: cause.stack,
 		};
 	}
-	return { message: typeof error === "string" ? error : "Unknown error" };
+	const message = z.string().safeParse(cause);
+	return { message: message.success ? message.data : "Unknown error" };
 }
 
-function reportError(error: unknown, options: ReportErrorOptions): void {
-	const turret = getTurretContext();
-	if (!turret) return;
+async function deliverErrorReport(
+	args: Parameters<typeof turretReportReplaySessionError>[0]
+): Promise<void> {
+	try {
+		await turretReportReplaySessionError(args);
+	} catch {
+		// Error reporting is best effort and never interrupts the page.
+	}
+}
 
-	const { message, stack } = normalizeError(error);
+function reportError(cause: unknown, options: ReportErrorOptions): void {
+	const turret = getTurretContext();
+	if (!turret) {
+		return;
+	}
+
+	const { message, stack } = normalizeError(cause);
 	const ts = turret.lastRrwebTsMs ?? Date.now();
 
-	void turretReportReplaySessionError({
+	void deliverErrorReport({
 		sessionId: turret.sessionId,
 		uploadToken: turret.uploadToken,
 		payload: {
@@ -39,10 +69,6 @@ function reportError(error: unknown, options: ReportErrorOptions): void {
 				...options.tags,
 			},
 		},
-	}).catch((err) => {
-		if (import.meta.env.DEV) {
-			console.warn("Turret error report failed", err);
-		}
 	});
 }
 

@@ -1,10 +1,12 @@
 import { getRequestLocation } from "../../lib/cloudflareRequest";
 import { createRequestLogger } from "evlog";
 import "./evlog";
-import { recordOperation, type OperationEnvironment } from "./metrics";
+import { recordOperation } from "./metrics";
+import type { OperationEnvironment } from "./metrics";
 import { resolveRequestId } from "./request";
 import { PAGE_ROUTE_LABEL } from "./route-label";
-import { traceOperation, type ObservabilityContext } from "./tracing";
+import { traceOperation } from "./tracing";
+import type { ObservabilityContext } from "./tracing";
 
 // The Worker boundary does not know Astro's resolved route pattern. Use a
 // bounded label rather than logging arbitrary page slugs or account identifiers.
@@ -58,12 +60,14 @@ export async function observePageRequest(
 	} catch (error) {
 		exception = true;
 		log.error(error instanceof Error ? error : String(error));
+		// oxlint-disable-next-line no-console -- Cloudflare Issues reads raw Error objects from console.error
 		console.error(error);
 		throw error;
 	} finally {
 		const durationMs = Math.max(0, Date.now() - started);
-		if (status >= 500)
+		if (status >= 500) {
 			log.set({ error: { kind: exception ? "exception" : "http_5xx" } });
+		}
 		log.set({ durationMs });
 		log.emit({ status });
 		recordOperation({

@@ -1,19 +1,17 @@
 import {
 	turretIssueSortSchema,
 	turretIssueViewSchema,
-	type TurretIssueSort,
-	type TurretIssueView,
 } from "@/contracts/turret";
+import type { TurretIssueSort, TurretIssueView } from "@/contracts/turret";
 import {
 	issuesSearchSchema,
 	issuePresetSchema,
 	issueViewLabels,
 	issueSortLabels,
 	issueAssigneeFilterLabels,
-	issuePriorityLabels,
-	formatOccurrenceChange,
-	type IssueRangePreset as RangePreset,
 } from "../../../../features/turret/issueSearch";
+import type { IssueRangePreset as RangePreset } from "../../../../features/turret/issueSearch";
+import { IssuesTable } from "../../../../features/turret/issues/IssuesTable";
 import {
 	presetToRange,
 	toLocalDatetimeValue,
@@ -25,25 +23,9 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 
-import {
-	Empty,
-	EmptyContent,
-	EmptyDescription,
-	EmptyHeader,
-	EmptyTitle,
-} from "@/components/ui/empty";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
-import {
-	Table,
-	TableBody,
-	TableCell,
-	TableHead,
-	TableHeader,
-	TableRow,
-} from "@/components/ui/table";
 
 import {
 	turretAssigneesQueryOptions,
@@ -61,8 +43,9 @@ function TurretIssuesPage() {
 	const [now] = useState(() => Date.now());
 
 	const range = useMemo(() => {
-		if (search.preset === "custom")
+		if (search.preset === "custom") {
 			return { from: search.from, to: search.to };
+		}
 		return presetToRange(search.preset, now);
 	}, [now, search.from, search.preset, search.to]);
 
@@ -85,7 +68,7 @@ function TurretIssuesPage() {
 	);
 
 	function setStatus(status: TurretIssueView) {
-		navigate({
+		void navigate({
 			to: "/ts_admin/turret/issues",
 			search: {
 				...search,
@@ -104,14 +87,14 @@ function TurretIssuesPage() {
 	);
 
 	function setAssignee(assignee: "me" | "none" | undefined) {
-		navigate({
+		void navigate({
 			to: "/ts_admin/turret/issues",
 			search: { ...search, assignee, offset: 0 },
 		});
 	}
 
 	function setSort(sort: TurretIssueSort) {
-		navigate({
+		void navigate({
 			to: "/ts_admin/turret/issues",
 			search: { ...search, sort, offset: 0 },
 		});
@@ -122,7 +105,7 @@ function TurretIssuesPage() {
 			preset === "custom"
 				? { from: search.from, to: search.to }
 				: presetToRange(preset, now);
-		navigate({
+		void navigate({
 			to: "/ts_admin/turret/issues",
 			search: {
 				...search,
@@ -135,7 +118,7 @@ function TurretIssuesPage() {
 	}
 
 	function applyFilters() {
-		navigate({
+		void navigate({
 			to: "/ts_admin/turret/issues",
 			search: {
 				...search,
@@ -146,7 +129,9 @@ function TurretIssuesPage() {
 	}
 
 	function formatRangeLabel(): string {
-		if (search.preset !== "custom") return search.preset;
+		if (search.preset !== "custom") {
+			return search.preset;
+		}
 		const from = search.from ? new Date(search.from).toLocaleString() : "-";
 		const to = search.to ? new Date(search.to).toLocaleString() : "-";
 		return `${from} → ${to}`;
@@ -249,7 +234,7 @@ function TurretIssuesPage() {
 										const nextFrom = fromLocalDatetimeValue(
 											e.target.value
 										);
-										navigate({
+										void navigate({
 											to: "/ts_admin/turret/issues",
 											search: {
 												...search,
@@ -268,7 +253,7 @@ function TurretIssuesPage() {
 										const nextTo = fromLocalDatetimeValue(
 											e.target.value
 										);
-										navigate({
+										void navigate({
 											to: "/ts_admin/turret/issues",
 											search: { ...search, to: nextTo },
 										});
@@ -330,7 +315,9 @@ function TurretIssuesPage() {
 								value={qInput}
 								onChange={(e) => setQInput(e.target.value)}
 								onKeyDown={(e) => {
-									if (e.key === "Enter") applyFilters();
+									if (e.key === "Enter") {
+										applyFilters();
+									}
 								}}
 							/>
 							<Button type="button" onClick={applyFilters}>
@@ -346,165 +333,20 @@ function TurretIssuesPage() {
 					<CardTitle>Issues</CardTitle>
 				</CardHeader>
 				<CardContent>
-					{issuesQuery.isLoading ? (
-						<div className="text-sm text-muted-foreground">
-							Loading…
-						</div>
-					) : issuesQuery.isError ? (
-						<div className="text-sm text-destructive">
-							Failed to load issues.
-						</div>
-					) : (issuesQuery.data?.issues.length ?? 0) === 0 ? (
-						<Empty>
-							<EmptyHeader>
-								<EmptyTitle>No issues found</EmptyTitle>
-								<EmptyDescription>
-									Try widening your time range or clearing
-									filters.
-								</EmptyDescription>
-							</EmptyHeader>
-							<EmptyContent />
-						</Empty>
-					) : (
-						<Table>
-							<TableHeader>
-								<TableRow>
-									<TableHead>Title</TableHead>
-									<TableHead>Status</TableHead>
-									<TableHead>Owner</TableHead>
-									<TableHead className="text-right">
-										Users
-									</TableHead>
-									<TableHead className="text-right">
-										Replay sessions
-									</TableHead>
-									<TableHead className="text-right">
-										Occurrences
-									</TableHead>
-									<TableHead>First seen</TableHead>
-									<TableHead>Last seen</TableHead>
-								</TableRow>
-							</TableHeader>
-							<TableBody>
-								{(issuesQuery.data?.issues ?? []).map((i) => {
-									const last = new Date(
-										i.lastSeenAt
-									).toLocaleString();
-									const firstSeenInWindow =
-										range.from !== undefined &&
-										i.firstSeenAt >= range.from;
-									return (
-										<TableRow
-											key={i.fingerprint}
-											className="cursor-pointer"
-											onClick={() =>
-												navigate({
-													to: "/ts_admin/turret/issues/$fingerprint",
-													params: {
-														fingerprint:
-															i.fingerprint,
-													},
-													search: {},
-												})
-											}
-										>
-											<TableCell className="max-w-[520px]">
-												<div className="truncate font-medium">
-													{i.title ??
-														i.sample.message ??
-														"(no title)"}
-												</div>
-												<div className="truncate text-xs text-muted-foreground">
-													{i.fingerprint}
-												</div>
-											</TableCell>
-											<TableCell>
-												<div className="flex flex-wrap gap-1">
-													<Badge
-														variant={
-															i.status === "open"
-																? "destructive"
-																: "secondary"
-														}
-													>
-														{i.status}
-													</Badge>
-													{i.status === "open" &&
-													i.regressedAt !== null ? (
-														<Badge
-															variant="destructive"
-															title={`Occurred again at ${new Date(i.regressedAt).toLocaleString()} after resolution`}
-														>
-															regressed
-														</Badge>
-													) : null}
-													{i.priority !== "medium" ? (
-														<Badge
-															variant={
-																i.priority ===
-																"high"
-																	? "default"
-																	: "outline"
-															}
-														>
-															{issuePriorityLabels[
-																i.priority
-															].toLowerCase()}{" "}
-															priority
-														</Badge>
-													) : null}
-												</div>
-											</TableCell>
-											<TableCell className="max-w-[160px] truncate text-sm">
-												{i.assigneeId ? (
-													(ownerNames.get(
-														i.assigneeId
-													) ?? i.assigneeId)
-												) : (
-													<span className="text-muted-foreground">
-														—
-													</span>
-												)}
-											</TableCell>
-											<TableCell className="text-right tabular-nums">
-												{i.usersAffected.toLocaleString()}
-											</TableCell>
-											<TableCell className="text-right tabular-nums">
-												{i.sessionsAffected.toLocaleString()}
-											</TableCell>
-											<TableCell className="text-right tabular-nums">
-												<div>
-													{i.occurrences.toLocaleString()}
-												</div>
-												<div
-													className="text-xs text-muted-foreground"
-													title={`${i.previousOccurrences.toLocaleString()} in the previous window`}
-												>
-													{formatOccurrenceChange(
-														i.occurrences,
-														i.previousOccurrences
-													)}
-												</div>
-											</TableCell>
-											<TableCell>
-												<div>
-													{new Date(
-														i.firstSeenAt
-													).toLocaleString()}
-												</div>
-												{firstSeenInWindow ? (
-													<div className="text-xs text-muted-foreground">
-														new in this window
-													</div>
-												) : null}
-											</TableCell>
-											<TableCell>{last}</TableCell>
-										</TableRow>
-									);
-								})}
-							</TableBody>
-						</Table>
-					)}
+					<IssuesTable
+						isLoading={issuesQuery.isLoading}
+						isError={issuesQuery.isError}
+						issues={issuesQuery.data?.issues ?? []}
+						rangeFrom={range.from}
+						ownerNames={ownerNames}
+						onOpenIssue={(fingerprint) => {
+							void navigate({
+								to: "/ts_admin/turret/issues/$fingerprint",
+								params: { fingerprint },
+								search: {},
+							});
+						}}
+					/>
 
 					{issuesQuery.data ? (
 						<div className="mt-4 flex items-center justify-between gap-3">

@@ -22,7 +22,7 @@ import type { WranglerResult, WranglerRunner } from "./flagship.ts";
 
 // Build-output binding types Void 1.1.11's pinned-secret uploader can upload
 // (bindingsFromOutput in void/dist/deploy-*.mjs). Recheck when upgrading Void.
-export const VOID_PINNED_UPLOAD_TYPES: readonly string[] = [
+export const VOID_PINNED_UPLOAD_TYPES: ReadonlyArray<string> = [
 	"text",
 	"json",
 	"kv",
@@ -44,7 +44,7 @@ export const VOID_PINNED_UPLOAD_TYPES: readonly string[] = [
 	"version-metadata",
 ];
 // "secret" in a build output; "secret_text"/"secret_key" in Cloudflare's API.
-export const PLAIN_SECRET_TYPES: readonly string[] = [
+export const PLAIN_SECRET_TYPES: ReadonlyArray<string> = [
 	"secret",
 	"secret_text",
 	"secret_key",
@@ -56,7 +56,7 @@ export const DEFAULT_STORE_NAME = "default_secrets_store";
 export const LIST_PAGE_SIZE = 100;
 export const LIST_PAGES_MAX = 10;
 export const TABLE_ROWS_MAX = LIST_PAGE_SIZE;
-const OUTPUT_TAIL_CHARS = 2_000;
+const OUTPUT_TAIL_CHARS = 2000;
 // Wrangler's "Worker not found" API errors (as Void's own secret listing).
 const WORKER_NOT_FOUND = /\[code: (?:10007|10090)\]/;
 const ANSI_ESCAPE = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g");
@@ -81,6 +81,7 @@ const configSchema = z.looseObject({
 });
 export type SecretsConfig = z.infer<typeof configSchema>;
 
+// oxlint-disable-next-line anti-slop/no-unknown-parameters -- Public Zod parser boundary for unparsed Cloudflare config.
 export function parseSecretsConfig(config: unknown): SecretsConfig {
 	return configSchema.parse(config);
 }
@@ -88,30 +89,35 @@ export function parseSecretsConfig(config: unknown): SecretsConfig {
 // Every way the production config would create or require plain Worker
 // secrets, and every required secret it does not bind from the Store.
 export function secretsConfigProblems(
+	// oxlint-disable-next-line anti-slop/no-unknown-parameters -- Public Zod parser boundary for unparsed Cloudflare config (tests pass unknown).
 	config: unknown,
 	root: string
-): readonly string[] {
+): ReadonlyArray<string> {
 	const parsed = parseSecretsConfig(config);
-	const problems: string[] = [];
+	const problems: Array<string> = [];
 	const required = parsed.secrets?.required ?? [];
-	if (required.length > 0)
+	if (required.length > 0) {
 		problems.push(
 			`The config declares plain Worker secrets (secrets.required: ${required.join(", ")}). ${PINNING_EXPLANATION}`
 		);
+	}
 	// Void reads env.ts as the env schema and demands its keys as Worker
 	// secrets before publishing.
-	if (existsSync(path.join(root, "env.ts")))
+	if (existsSync(path.join(root, "env.ts"))) {
 		problems.push(
 			`env.ts declares an env schema, whose keys Void requires as plain Worker secrets. ${PINNING_EXPLANATION} Declare secrets in src/contracts/secrets.ts and remove env.ts.`
 		);
+	}
 	const bound = new Set(
 		(parsed.secrets_store_secrets ?? []).map((entry) => entry.binding)
 	);
-	for (const name of requiredSecretNames())
-		if (!bound.has(name))
+	for (const name of requiredSecretNames()) {
+		if (!bound.has(name)) {
 			problems.push(
 				`The config does not bind the required secret ${name} from Secrets Store; add it to productionSecretNames in config/cloudflare.mjs.`
 			);
+		}
+	}
 	return problems;
 }
 
@@ -120,22 +126,26 @@ export function secretsConfigProblems(
 // pinned uploader would refuse.
 export function artifactSecretProblems(
 	bindings: ReadonlyMap<string, string>
-): readonly string[] {
+): ReadonlyArray<string> {
 	const plain = [...bindings].filter(([, type]) =>
 		PLAIN_SECRET_TYPES.includes(type)
 	);
-	if (plain.length === 0) return [];
+	if (plain.length === 0) {
+		return [];
+	}
 	const problems = [
 		`The Worker has plain secret bindings (${plain.map(([name, type]) => `${name}: ${type}`).join(", ")}). ${PINNING_EXPLANATION}`,
 	];
-	for (const [name, type] of bindings)
+	for (const [name, type] of bindings) {
 		if (
 			!PLAIN_SECRET_TYPES.includes(type) &&
 			!VOID_PINNED_UPLOAD_TYPES.includes(type)
-		)
+		) {
 			problems.push(
 				`${name} is a ${type} binding, which Void cannot upload while plain secrets are pinned.`
 			);
+		}
+	}
 	return problems;
 }
 
@@ -145,32 +155,36 @@ export function artifactSecretProblems(
 // by the header row. Banner and log lines around the table are ignored.
 export function parseWranglerTable(
 	text: string
-): readonly Readonly<Record<string, string>>[] {
+): ReadonlyArray<Readonly<Record<string, string>>> {
 	const lines = text
-		.replace(ANSI_ESCAPE, "")
+		.replaceAll(ANSI_ESCAPE, "")
 		.split("\n")
 		.map((line) => line.trim())
 		.filter((line) => line.startsWith("│") && line.endsWith("│"));
 	const [headerLine, ...rowLines] = lines;
-	if (headerLine === undefined) return [];
-	if (rowLines.length > TABLE_ROWS_MAX)
+	if (headerLine === undefined) {
+		return [];
+	}
+	if (rowLines.length > TABLE_ROWS_MAX) {
 		throw new CommandError(
 			`Wrangler printed ${rowLines.length} rows, more than TABLE_ROWS_MAX (${TABLE_ROWS_MAX}).`
 		);
+	}
 	const header = cells(headerLine);
 	return rowLines.map((line) => {
 		const values = cells(line);
-		if (values.length !== header.length)
+		if (values.length !== header.length) {
 			throw new CommandError(
 				`Unexpected Wrangler table row (${values.length} cells, header has ${header.length}).`
 			);
+		}
 		return Object.fromEntries(
 			header.map((name, index) => [name, values[index] ?? ""])
 		);
 	});
 }
 
-function cells(line: string): string[] {
+function cells(line: string): Array<string> {
 	return line
 		.slice(1, -1)
 		.split("│")
@@ -179,7 +193,7 @@ function cells(line: string): string[] {
 
 function tail(result: WranglerResult): string {
 	return (result.stderr || result.stdout)
-		.replace(ANSI_ESCAPE, "")
+		.replaceAll(ANSI_ESCAPE, "")
 		.trim()
 		.slice(-OUTPUT_TAIL_CHARS);
 }
@@ -200,7 +214,7 @@ const workerSecretsSchema = z.array(
 export function listWorkerPlainSecrets(
 	args: { readonly workerName: string; readonly configPath: string },
 	run: WranglerRunner
-): readonly string[] {
+): ReadonlyArray<string> {
 	const result = run([
 		"secret",
 		"list",
@@ -212,22 +226,24 @@ export function listWorkerPlainSecrets(
 		args.configPath,
 	]);
 	if (result.status !== 0) {
-		if (WORKER_NOT_FOUND.test(result.stderr + result.stdout)) return [];
+		if (WORKER_NOT_FOUND.test(result.stderr + result.stdout)) {
+			return [];
+		}
 		throw failed(
 			`Listing ${args.workerName}'s Worker secrets`,
 			result,
 			"Deploy checks that the live Worker has no plain secrets before Void publishes."
 		);
 	}
-	return workerSecretsSchema
-		.parse(parseJson(result.stdout, "secret list"))
-		.map((secret) => secret.name);
+	return parseJson(result.stdout, "secret list", workerSecretsSchema).map(
+		(secret) => secret.name
+	);
 }
 
 // The one-time switch for a Worker that already has plain secrets.
 export function plainSecretsSwitchHelp(
 	workerName: string,
-	names: readonly string[]
+	names: ReadonlyArray<string>
 ): string {
 	return [
 		`${workerName} has plain Worker secrets: ${names.join(", ")}.`,
@@ -268,7 +284,7 @@ function storeHelp(): string {
 export function listSecretsStores(
 	args: { readonly configPath: string },
 	run: WranglerRunner
-): readonly { readonly name: string; readonly id: string }[] {
+): ReadonlyArray<{ readonly name: string; readonly id: string }> {
 	const listed = run([
 		"secrets-store",
 		"store",
@@ -280,16 +296,19 @@ export function listSecretsStores(
 		args.configPath,
 	]);
 	if (listed.status !== 0) {
-		if (NO_STORES.test(tail(listed))) return [];
+		if (NO_STORES.test(tail(listed))) {
+			return [];
+		}
 		throw failed("Listing Secrets Stores", listed, storeHelp());
 	}
 	const stores = z
 		.array(storeRowSchema)
 		.parse(parseWranglerTable(listed.stdout));
-	if (stores.length === 0)
+	if (stores.length === 0) {
 		throw new CommandError(
 			`wrangler secrets-store store list printed no stores.\n${storeHelp()}`
 		);
+	}
 	return stores.map((store) => ({ name: store.Name, id: store.ID }));
 }
 
@@ -301,11 +320,14 @@ export function ensureSecretsStore(
 ): SecretsStore {
 	const stores = listSecretsStores(args, run);
 	const [only] = stores;
-	if (stores.length > 1)
+	if (stores.length > 1) {
 		throw new CommandError(
 			`The account has several Secrets Stores (${stores.map((store) => `${store.name} ${store.id}`).join(", ")}). Set store_id on the secrets_store_secrets bindings in config/cloudflare.mjs (replace SECRETS_STORE_ID_UNPROVISIONED) with the one to use, then rerun pnpm run deploy.`
 		);
-	if (only !== undefined) return { storeId: only.id, action: "reused" };
+	}
+	if (only !== undefined) {
+		return { storeId: only.id, action: "reused" };
+	}
 	const created = run([
 		"secrets-store",
 		"store",
@@ -315,9 +337,12 @@ export function ensureSecretsStore(
 		"--config",
 		args.configPath,
 	]);
-	const id = CREATED_STORE.exec(created.stdout.replace(ANSI_ESCAPE, ""))?.[1];
-	if (created.status !== 0 || id === undefined)
+	const id = CREATED_STORE.exec(
+		created.stdout.replaceAll(ANSI_ESCAPE, "")
+	)?.[1];
+	if (created.status !== 0 || id === undefined) {
 		throw failed("Creating a Secrets Store", created, storeHelp());
+	}
 	return { storeId: id, action: "created" };
 }
 
@@ -330,15 +355,15 @@ const NO_SECRETS = /List request returned no secrets/;
 export type StoreSecret = {
 	readonly name: string;
 	// Services allowed to bind it; Workers need "workers".
-	readonly scopes: readonly string[];
+	readonly scopes: ReadonlyArray<string>;
 };
 
 // Every secret in a store (names and scopes, never values), page by page.
 export function listStoreSecrets(
 	args: { readonly storeId: string; readonly configPath: string },
 	run: WranglerRunner
-): readonly StoreSecret[] {
-	const secrets: StoreSecret[] = [];
+): ReadonlyArray<StoreSecret> {
+	const secrets: Array<StoreSecret> = [];
 	for (let page = 1; page <= LIST_PAGES_MAX; page++) {
 		const result = run([
 			"secrets-store",
@@ -354,18 +379,20 @@ export function listStoreSecrets(
 			args.configPath,
 		]);
 		// Wrangler fails a page past the end (or an empty store) this way.
-		if (result.status !== 0 && NO_SECRETS.test(tail(result)))
+		if (result.status !== 0 && NO_SECRETS.test(tail(result))) {
 			return secrets;
-		if (result.status !== 0)
+		}
+		if (result.status !== 0) {
 			throw failed(
 				`Listing the secrets in store ${args.storeId}`,
 				result,
 				storeHelp()
 			);
+		}
 		const rows = z
 			.array(secretRowSchema)
 			.parse(parseWranglerTable(result.stdout));
-		for (const row of rows)
+		for (const row of rows) {
 			secrets.push({
 				name: row.Name,
 				scopes: (row.Scopes ?? "")
@@ -373,7 +400,10 @@ export function listStoreSecrets(
 					.map((scope) => scope.trim())
 					.filter((scope) => scope !== ""),
 			});
-		if (rows.length < LIST_PAGE_SIZE) return secrets;
+		}
+		if (rows.length < LIST_PAGE_SIZE) {
+			return secrets;
+		}
 	}
 	throw new CommandError(
 		`Store ${args.storeId} lists more than ${LIST_PAGES_MAX * LIST_PAGE_SIZE} secrets (LIST_PAGES_MAX).`
@@ -391,12 +421,14 @@ export function listStoreSecretNames(
 // The commands that create each missing secret, or "" when none is missing.
 export function missingSecretsHelp(
 	storeId: string,
-	missing: readonly {
+	missing: ReadonlyArray<{
 		readonly binding: string;
 		readonly secretName: string;
-	}[]
+	}>
 ): string {
-	if (missing.length === 0) return "";
+	if (missing.length === 0) {
+		return "";
+	}
 	return [
 		`Secrets Store ${storeId} is missing ${missing.map((entry) => `${entry.secretName} (bound as ${entry.binding})`).join(", ")}.`,
 		"Create each one (Wrangler prompts for the value; `pnpm secret` prints a random one):",
@@ -407,15 +439,19 @@ export function missingSecretsHelp(
 	].join("\n");
 }
 
-function parseJson(text: string, command: string): unknown {
+function parseJson<T>(text: string, command: string, schema: z.ZodType<T>): T {
+	let parsed: unknown;
 	try {
-		return JSON.parse(text);
+		parsed = JSON.parse(text);
 	} catch (error: unknown) {
-		if (!(error instanceof SyntaxError)) throw error;
+		if (!(error instanceof SyntaxError)) {
+			throw error;
+		}
 		throw new CommandError(
 			`wrangler ${command} printed something other than JSON:\n${text.trim().slice(-OUTPUT_TAIL_CHARS)}`
 		);
 	}
+	return schema.parse(parsed);
 }
 
 // --- Local store -------------------------------------------------------------
@@ -449,7 +485,8 @@ export function seedLocalSecrets(
 			"--config",
 			args.configPath,
 		]);
-		if (result.status !== 0)
+		if (result.status !== 0) {
 			throw failed(`Seeding the local secret ${name}`, result, "");
+		}
 	}
 }

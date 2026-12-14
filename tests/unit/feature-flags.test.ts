@@ -12,12 +12,12 @@ import {
 	flagDefault,
 	flagsClientSchema,
 	flagRegistryProblems,
-	type FlagRegistry,
 	numberFlag,
 	objectFlag,
 	parseExpires,
 	stringFlag,
 } from "../../src/contracts/feature-flags";
+import type { FlagRegistry } from "../../src/contracts/feature-flags";
 import { DAY_MS } from "../../src/lib/time";
 
 const NOW_UNIX_MS = Date.parse("2026-10-16T12:00:00Z");
@@ -71,30 +71,40 @@ test("valid definitions of each type pass, at the edges of their bounds", () => 
 	assert.deepEqual(problemsOf({}), [], "an empty registry is valid");
 });
 
-test("expiry: expired from the start of its day, and never too far out", () => {
-	const flag = (expires: string) => ({
+function flagWithExpiry(expires: string) {
+	return {
 		flag: booleanFlag({ ...metadata, expires, default: false }),
-	});
+	};
+}
+
+test("expiry: expired from the start of its day, and never too far out", () => {
 	const expiresUnixMs = Date.parse("2027-01-01T00:00:00Z");
-	assert.deepEqual(problemsOf(flag("2027-01-01"), expiresUnixMs - 1), []);
-	assert.deepEqual(problemsOf(flag("2027-01-01"), expiresUnixMs), [
+	assert.deepEqual(
+		problemsOf(flagWithExpiry("2027-01-01"), expiresUnixMs - 1),
+		[]
+	);
+	assert.deepEqual(problemsOf(flagWithExpiry("2027-01-01"), expiresUnixMs), [
 		"flag: expired on 2027-01-01: remove the flag and its dead branch, or extend expires with a reason",
 	]);
 	const lifetimeMs = FLAG_LIFETIME_DAYS_MAX * DAY_MS;
 	assert.deepEqual(
-		problemsOf(flag("2027-01-01"), expiresUnixMs - lifetimeMs),
+		problemsOf(flagWithExpiry("2027-01-01"), expiresUnixMs - lifetimeMs),
 		[]
 	);
 	assert.deepEqual(
-		problemsOf(flag("2027-01-01"), expiresUnixMs - lifetimeMs - 1),
+		problemsOf(
+			flagWithExpiry("2027-01-01"),
+			expiresUnixMs - lifetimeMs - 1
+		),
 		[
 			`flag: expires more than ${FLAG_LIFETIME_DAYS_MAX} days from now; flags are temporary`,
 		]
 	);
-	for (const expires of ["2027-02-30", "2027-1-01", "next week", ""])
-		assert.deepEqual(problemsOf(flag(expires)), [
+	for (const expires of ["2027-02-30", "2027-1-01", "next week", ""]) {
+		assert.deepEqual(problemsOf(flagWithExpiry(expires)), [
 			`flag: expires must be a YYYY-MM-DD date, got "${expires}"`,
 		]);
+	}
 	assert.equal(
 		parseExpires("2028-02-29"),
 		Date.parse("2028-02-29T00:00:00Z")
@@ -111,10 +121,11 @@ test("keys, owners, descriptions, defaults and the flag count are validated", ()
 		"trailing-",
 		"double--hyphen",
 		"",
-	])
+	]) {
 		assert.deepEqual(problemsOf({ [key]: valid }), [
 			`${key}: key must be lowercase kebab-case (a-z, 0-9, -)`,
 		]);
+	}
 	assert.deepEqual(
 		problemsOf({ ["a".repeat(FLAG_KEY_LENGTH_MAX + 1)]: valid }),
 		[

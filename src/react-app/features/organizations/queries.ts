@@ -1,8 +1,5 @@
-import {
-	mutationOptions,
-	queryOptions,
-	type QueryClient,
-} from "@tanstack/react-query";
+import { mutationOptions, queryOptions } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import type { InferRequestType } from "hono/client";
 import { clearInvitationToken } from "./invitationToken";
 import { apiClient, jsonOrThrow } from "../../api";

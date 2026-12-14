@@ -1,10 +1,11 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import {
 	FIXTURE_PASSWORD,
 	FIXTURE_PERSONAS,
 	fixtureEmail,
-	type FixturePersona,
 } from "../../scripts/testing/personas.ts";
+import type { FixturePersona } from "../../scripts/testing/personas.ts";
 import { appName, navItemsFor } from "../../src/react-app/components/nav-items";
 import { chooseFromAccountMenu, openAccountMenu } from "./account-menu";
 
@@ -24,22 +25,27 @@ async function signIn(page: Page, persona: FixturePersona) {
 
 // Links and buttons of the visible header that are not fully on screen. This
 // is how the old header failed: areas ran off its edge at every width.
-async function clippedInHeader(page: Page): Promise<string[]> {
+async function clippedInHeader(page: Page): Promise<Array<string>> {
 	return page.evaluate(() => {
 		const header = document.querySelector("header");
-		if (!header) return ["(no header)"];
-		return [...header.querySelectorAll("a, button")]
-			.filter((element) => element.getClientRects().length > 0)
-			.filter((element) => {
-				const rect = element.getBoundingClientRect();
-				return rect.left < -1 || rect.right > window.innerWidth + 1;
-			})
-			.map(
-				(element) =>
+		if (!header) {
+			return ["(no header)"];
+		}
+		const clipped: Array<string> = [];
+		for (const element of header.querySelectorAll("a, button")) {
+			if (element.getClientRects().length === 0) {
+				continue;
+			}
+			const rect = element.getBoundingClientRect();
+			if (rect.left < -1 || rect.right > window.innerWidth + 1) {
+				clipped.push(
 					element.textContent?.trim() ||
-					element.getAttribute("aria-label") ||
-					element.tagName
-			);
+						element.getAttribute("aria-label") ||
+						element.tagName
+				);
+			}
+		}
+		return clipped;
 	});
 }
 
@@ -54,22 +60,24 @@ async function expectNothingClipped(page: Page, path: string) {
 	}
 }
 
-for (const persona of FIXTURE_PERSONAS)
+for (const persona of FIXTURE_PERSONAS) {
 	test(`${persona} sees every area and the account menu at every width`, async ({
 		page,
 	}) => {
 		await signIn(page, persona);
 		await expectNothingClipped(page, "/app/organizations");
 		const tabs = page.getByRole("navigation", { name: "Main" });
-		for (const { label } of navItemsFor(true))
+		for (const { label } of navItemsFor(true)) {
 			await expect(
 				tabs.getByRole("link", { name: label, exact: true })
 			).toBeVisible();
+		}
 		// The tab title follows the page's heading as the person moves around.
 		await expect(page).toHaveTitle(`Organizations · ${appName}`);
 		await tabs.getByRole("link", { name: "Status", exact: true }).click();
 		await expect(page).toHaveTitle(`Status · ${appName}`);
 	});
+}
 
 test("signed out, the header offers public areas and Sign in", async ({
 	page,
@@ -81,15 +89,21 @@ test("signed out, the header offers public areas and Sign in", async ({
 	).toBeVisible();
 	const tabs = header.getByRole("navigation", { name: "Main" });
 	const offered = navItemsFor(false);
-	for (const { label } of offered)
+	for (const { label } of offered) {
 		await expect(
 			tabs.getByRole("link", { name: label, exact: true })
 		).toBeVisible();
-	for (const { label } of navItemsFor(true))
-		if (!offered.some((item) => item.label === label))
-			await expect(
-				tabs.getByRole("link", { name: label, exact: true })
-			).toHaveCount(0);
+	}
+	const offeredLabels = new Set(offered.map((item) => item.label));
+	const hidden = navItemsFor(true).filter(
+		({ label }) => !offeredLabels.has(label)
+	);
+	expect(hidden.length).toBeGreaterThan(0);
+	for (const { label } of hidden) {
+		await expect(
+			tabs.getByRole("link", { name: label, exact: true })
+		).toHaveCount(0);
+	}
 	await expect(
 		header.getByRole("button", { name: /^Account menu for / })
 	).toHaveCount(0);
@@ -109,12 +123,16 @@ test("the header is one row from laptop width", async ({ page }) => {
 			header.getByRole("button", { name: /^Account menu for / }),
 		].map(async (part) => {
 			const box = await part.boundingBox();
-			if (!box) throw new Error("A header part is not rendered.");
+			if (!box) {
+				throw new Error("A header part is not rendered.");
+			}
 			return box.y + box.height / 2;
 		})
 	);
 	const [brand = 0, ...rest] = middles;
-	for (const middle of rest) expect(Math.abs(middle - brand)).toBeLessThan(4);
+	for (const middle of rest) {
+		expect(Math.abs(middle - brand)).toBeLessThan(4);
+	}
 });
 
 test("only administrators get the admin area, and can get back", async ({

@@ -1,10 +1,12 @@
-import { normalizeSqlShape } from "./sqlShape";
+import { z } from "zod";
+import { normalizeSqlPattern } from "./sqlShape";
 
 type D1Span = {
 	kind: "d1.query" | "d1.error";
 	db: "CORE_DB" | "TURRET_DB";
 	ts: number;
 	durationMs: number;
+	// oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- external D1Span / turret_request_spans contract property
 	sqlShape: string;
 	rowsRead?: number;
 	rowsWritten?: number;
@@ -14,14 +16,17 @@ type D1Span = {
 type D1SpanCollector = { push(span: D1Span): void };
 type QueryResult = { meta?: { rows_read?: number; rows_written?: number } };
 
-function getD1ErrorMessage(error: unknown): string {
-	if (!(error instanceof Error))
-		return typeof error === "string" ? error : "Unknown D1 error";
-	const cause: unknown = Reflect.get(error, "cause");
-	const causeMessage = cause instanceof Error ? cause.message : undefined;
-	return causeMessage && causeMessage !== error.message
-		? `${error.message}\n${causeMessage}`
-		: error.message;
+function getD1ErrorMessage(cause: unknown): string {
+	if (!(cause instanceof Error)) {
+		const parsed = z.string().safeParse(cause);
+		return parsed.success ? parsed.data : "Unknown D1 error";
+	}
+	const nestedCause = cause.cause;
+	const causeMessage =
+		nestedCause instanceof Error ? nestedCause.message : undefined;
+	return causeMessage && causeMessage !== cause.message
+		? `${cause.message}\n${causeMessage}`
+		: cause.message;
 }
 
 function wrapD1Database(args: {
@@ -29,111 +34,179 @@ function wrapD1Database(args: {
 	dbName: D1Span["db"];
 	collector: D1SpanCollector;
 }): globalThis.D1Database {
-	// Native batch APIs must receive native statements, never our proxies.
+	// Native batch APIs must receive native statements, never our wrappers.
 	const statements = new WeakMap<
-		object,
-		{ native: D1PreparedStatement; sqlShape: string }
+		D1PreparedStatement,
+		{ native: D1PreparedStatement; sqlPattern: string }
 	>();
 
 	function record(
-		sqlShape: string,
+		sqlPattern: string,
 		startedAt: number,
 		result?: QueryResult,
-		error?: unknown
+		cause?: unknown
 	): void {
 		args.collector.push({
-			kind: error === undefined ? "d1.query" : "d1.error",
+			kind: cause === undefined ? "d1.query" : "d1.error",
 			db: args.dbName,
 			ts: startedAt,
 			durationMs: Math.max(0, Date.now() - startedAt),
-			sqlShape,
+			// oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- external D1Span / turret_request_spans contract property
+			sqlShape: sqlPattern,
 			rowsRead: result?.meta?.rows_read,
 			rowsWritten: result?.meta?.rows_written,
 			errorMessage:
-				error === undefined ? undefined : getD1ErrorMessage(error),
+				cause === undefined ? undefined : getD1ErrorMessage(cause),
 		});
 	}
 
-	function wrapStatement(
-		native: D1PreparedStatement,
-		sqlShape: string
-	): D1PreparedStatement {
-		const proxy = new Proxy(native, {
-			get(target, prop) {
-				const value = Reflect.get(target, prop, target);
-				if (typeof value !== "function") return value;
-				if (prop === "bind") {
-					return (...values: unknown[]) =>
-						wrapStatement(
-							Reflect.apply(value, target, values),
-							sqlShape
-						);
+	class WrappedStatement implements D1PreparedStatement {
+		constructor(
+			readonly native: D1PreparedStatement,
+			readonly sqlPattern: string
+		) {
+			statements.set(this, { native, sqlPattern });
+		}
+
+		bind(
+			...values: Parameters<D1PreparedStatement["bind"]>
+		): D1PreparedStatement {
+			return new WrappedStatement(
+				this.native.bind(...values),
+				this.sqlPattern
+			);
+		}
+
+		first<T>(colName: string): Promise<T | null>;
+		first<T>(): Promise<T | null>;
+		async first<T>(colName?: string): Promise<T | null> {
+			const startedAt = Date.now();
+			try {
+				const result =
+					colName === undefined
+						? await this.native.first<T>()
+						: await this.native.first<T>(colName);
+				record(this.sqlPattern, startedAt);
+				return result;
+			} catch (error) {
+				record(this.sqlPattern, startedAt, undefined, error);
+				throw error;
+			}
+		}
+
+		async run<T>(): Promise<D1Result<T>> {
+			const startedAt = Date.now();
+			try {
+				const result = await this.native.run<T>();
+				record(this.sqlPattern, startedAt, result);
+				return result;
+			} catch (error) {
+				record(this.sqlPattern, startedAt, undefined, error);
+				throw error;
+			}
+		}
+
+		async all<T>(): Promise<D1Result<T>> {
+			const startedAt = Date.now();
+			try {
+				const result = await this.native.all<T>();
+				record(this.sqlPattern, startedAt, result);
+				return result;
+			} catch (error) {
+				record(this.sqlPattern, startedAt, undefined, error);
+				throw error;
+			}
+		}
+
+		raw<T>(options: {
+			columnNames: true;
+		}): Promise<[Array<string>, ...Array<T>]>;
+		raw<T>(options?: { columnNames?: false }): Promise<Array<T>>;
+		async raw<T>(options?: {
+			columnNames?: boolean;
+		}): Promise<Array<T> | [Array<string>, ...Array<T>]> {
+			const startedAt = Date.now();
+			try {
+				const result =
+					options?.columnNames === true
+						? await this.native.raw<T>({ columnNames: true })
+						: await this.native.raw<T>({ columnNames: false });
+				record(this.sqlPattern, startedAt);
+				return result;
+			} catch (error) {
+				record(this.sqlPattern, startedAt, undefined, error);
+				throw error;
+			}
+		}
+	}
+
+	async function runBatch<T>(
+		target: Pick<D1Database, "batch">,
+		batch: Array<D1PreparedStatement>
+	): Promise<Array<D1Result<T>>> {
+		const queries = batch.map(
+			(stmt) =>
+				statements.get(stmt) ?? {
+					native: stmt,
+					sqlPattern: "batch query",
 				}
-				if (!["all", "run", "first", "raw"].includes(String(prop)))
-					return value.bind(target);
-				return async (...values: unknown[]) => {
-					const startedAt = Date.now();
-					try {
-						const result = await Reflect.apply(
-							value,
-							target,
-							values
-						);
-						// SAFETY: only native D1 all()/run() results carry query metadata; first()/raw() return user data and are excluded from this assertion.
-						record(
-							sqlShape,
-							startedAt,
-							prop === "all" || prop === "run"
-								? (result as QueryResult)
-								: undefined
-						);
-						return result;
-					} catch (error) {
-						record(sqlShape, startedAt, undefined, error);
-						throw error;
-					}
-				};
-			},
-		});
-		statements.set(proxy, { native, sqlShape });
-		return proxy;
+		);
+		const startedAt = Date.now();
+		try {
+			const results = await target.batch<T>(
+				queries.map((query) => query.native)
+			);
+			queries.forEach((query, index) =>
+				record(query.sqlPattern, startedAt, results[index])
+			);
+			return results;
+		} catch (error) {
+			// A failed batch is one failed operation; do not blame every query.
+			record("batch", startedAt, undefined, error);
+			throw error;
+		}
 	}
 
-	return new Proxy(args.db, {
-		get(target, prop) {
-			if (prop === "prepare") {
-				return (sql: string) =>
-					wrapStatement(target.prepare(sql), normalizeSqlShape(sql));
-			}
-			if (prop === "batch") {
-				return async (batch: D1PreparedStatement[]) => {
-					const queries = batch.map(
-						(stmt) =>
-							statements.get(stmt) ?? {
-								native: stmt,
-								sqlShape: "batch query",
-							}
-					);
-					const startedAt = Date.now();
-					try {
-						const results = await target.batch(
-							queries.map((query) => query.native)
-						);
-						queries.forEach((query, index) =>
-							record(query.sqlShape, startedAt, results[index])
-						);
-						return results;
-					} catch (error) {
-						// A failed batch is one failed operation; do not blame every query.
-						record("batch", startedAt, undefined, error);
-						throw error;
-					}
-				};
-			}
-			const value = Reflect.get(target, prop, target);
-			return typeof value === "function" ? value.bind(target) : value;
+	return {
+		prepare(sql: string): D1PreparedStatement {
+			return new WrappedStatement(
+				args.db.prepare(sql),
+				normalizeSqlPattern(sql)
+			);
 		},
-	});
+		batch<T>(
+			batch: Array<D1PreparedStatement>
+		): Promise<Array<D1Result<T>>> {
+			return runBatch<T>(args.db, batch);
+		},
+		exec(sql: string): Promise<D1ExecResult> {
+			return args.db.exec(sql);
+		},
+		withSession(
+			constraintOrBookmark?: D1SessionBookmark | D1SessionConstraint
+		): D1DatabaseSession {
+			const session = args.db.withSession(constraintOrBookmark);
+			return {
+				prepare(sql: string): D1PreparedStatement {
+					return new WrappedStatement(
+						session.prepare(sql),
+						normalizeSqlPattern(sql)
+					);
+				},
+				batch<T>(
+					batch: Array<D1PreparedStatement>
+				): Promise<Array<D1Result<T>>> {
+					return runBatch<T>(session, batch);
+				},
+				getBookmark(): D1SessionBookmark | null {
+					return session.getBookmark();
+				},
+			};
+		},
+		dump(): Promise<ArrayBuffer> {
+			return args.db.dump();
+		},
+	};
 }
 
 export type { D1Span, D1SpanCollector };

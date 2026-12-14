@@ -194,13 +194,13 @@ export function drizzleAuthSchemaProjection(
 				return [propertyName, projection];
 			})
 		);
+		const namedColumnSchema = z.object({ name: z.string() });
 		const indexes = [
 			...config.indexes.map((index) => ({
-				columns: index.config.columns.map((column) =>
-					"name" in column && typeof column.name === "string"
-						? column.name
-						: "<expression>"
-				),
+				columns: index.config.columns.map((column) => {
+					const parsed = namedColumnSchema.safeParse(column);
+					return parsed.success ? parsed.data.name : "<expression>";
+				}),
 				unique: index.config.unique,
 			})),
 			...config.uniqueConstraints.map((constraint) => ({
@@ -242,6 +242,94 @@ const nullableStrengtheningAllowlist = new Set([
 	"auth_verification.updatedAt",
 ]);
 
+function checkColumnReference(
+	columnPath: string,
+	candidateRef: NonNullable<AuthSchemaColumnProjection["references"]>,
+	liveColumn: AuthSchemaColumnProjection,
+	live: AuthSchemaProjection,
+	failures: Array<string>
+): void {
+	const referencedModel = live.models[candidateRef.model];
+	const referencedColumn = referencedModel?.columns[candidateRef.column];
+	const onDeleteCompatible =
+		candidateRef.onDelete === undefined
+			? liveColumn.references?.onDelete === undefined ||
+				liveColumn.references?.onDelete === "cascade"
+			: liveColumn.references?.onDelete === candidateRef.onDelete;
+	if (
+		!liveColumn.references ||
+		liveColumn.references.model !== referencedModel?.tableName ||
+		liveColumn.references.column !== referencedColumn?.name ||
+		!onDeleteCompatible
+	) {
+		failures.push(
+			`${columnPath} must reference ${candidateRef.model}.${candidateRef.column} ON DELETE ${candidateRef.onDelete ?? "no action"}.`
+		);
+	}
+}
+
+function checkColumnCompatibility(
+	columnPath: string,
+	candidateColumn: AuthSchemaColumnProjection,
+	liveModel: AuthSchemaProjection["models"][string],
+	live: AuthSchemaProjection,
+	propertyName: string,
+	failures: Array<string>
+): void {
+	const liveColumn = liveModel.columns[propertyName];
+	if (!liveColumn) {
+		failures.push(`${columnPath} is missing from Drizzle schema.`);
+		return;
+	}
+	if (candidateColumn.type !== liveColumn.type) {
+		failures.push(
+			`${columnPath} must use ${candidateColumn.type}; found ${liveColumn.type}.`
+		);
+	}
+	if (candidateColumn.notNull && !liveColumn.notNull) {
+		failures.push(`${columnPath} must be NOT NULL.`);
+	}
+	if (
+		!candidateColumn.notNull &&
+		liveColumn.notNull &&
+		!(
+			nullableStrengtheningAllowlist.has(columnPath) &&
+			liveColumn.hasDefault
+		)
+	) {
+		failures.push(`${columnPath} must remain nullable.`);
+	}
+	if (candidateColumn.primaryKey && !liveColumn.primaryKey) {
+		failures.push(`${columnPath} must be the primary key.`);
+	}
+	if (
+		candidateColumn.unique &&
+		!liveColumn.unique &&
+		!hasSingleColumnIndex(liveModel, liveColumn.name, true)
+	) {
+		failures.push(
+			`${columnPath} requires uniqueness on [${liveColumn.name}].`
+		);
+	}
+	if (
+		candidateColumn.requiresIndex &&
+		!hasSingleColumnIndex(liveModel, liveColumn.name)
+	) {
+		failures.push(
+			`${columnPath} requires an index on [${liveColumn.name}].`
+		);
+	}
+	if (candidateColumn.references) {
+		checkColumnReference(
+			columnPath,
+			candidateColumn.references,
+			liveColumn,
+			live,
+			failures
+		);
+	}
+}
+
 export function assertBetterAuthSchemaCompatible(
 	candidate: AuthSchemaProjection,
 	live: AuthSchemaProjection
@@ -260,73 +348,14 @@ export function assertBetterAuthSchemaCompatible(
 		for (const [propertyName, candidateColumn] of Object.entries(
 			candidateModel.columns
 		)) {
-			const columnPath = `${modelName}.${propertyName}`;
-			const liveColumn = liveModel.columns[propertyName];
-			if (!liveColumn) {
-				failures.push(`${columnPath} is missing from Drizzle schema.`);
-				continue;
-			}
-			if (candidateColumn.type !== liveColumn.type) {
-				failures.push(
-					`${columnPath} must use ${candidateColumn.type}; found ${liveColumn.type}.`
-				);
-			}
-			if (candidateColumn.notNull && !liveColumn.notNull) {
-				failures.push(`${columnPath} must be NOT NULL.`);
-			}
-			if (
-				!candidateColumn.notNull &&
-				liveColumn.notNull &&
-				!(
-					nullableStrengtheningAllowlist.has(columnPath) &&
-					liveColumn.hasDefault
-				)
-			) {
-				failures.push(`${columnPath} must remain nullable.`);
-			}
-			if (candidateColumn.primaryKey && !liveColumn.primaryKey) {
-				failures.push(`${columnPath} must be the primary key.`);
-			}
-			if (
-				candidateColumn.unique &&
-				!liveColumn.unique &&
-				!hasSingleColumnIndex(liveModel, liveColumn.name, true)
-			) {
-				failures.push(
-					`${columnPath} requires uniqueness on [${liveColumn.name}].`
-				);
-			}
-			if (
-				candidateColumn.requiresIndex &&
-				!hasSingleColumnIndex(liveModel, liveColumn.name)
-			) {
-				failures.push(
-					`${columnPath} requires an index on [${liveColumn.name}].`
-				);
-			}
-			if (candidateColumn.references) {
-				const referencedModel =
-					live.models[candidateColumn.references.model];
-				const referencedColumn =
-					referencedModel?.columns[candidateColumn.references.column];
-				const onDeleteCompatible =
-					candidateColumn.references.onDelete === undefined
-						? liveColumn.references?.onDelete === undefined ||
-							liveColumn.references?.onDelete === "cascade"
-						: liveColumn.references?.onDelete ===
-							candidateColumn.references.onDelete;
-				if (
-					!liveColumn.references ||
-					liveColumn.references.model !==
-						referencedModel?.tableName ||
-					liveColumn.references.column !== referencedColumn?.name ||
-					!onDeleteCompatible
-				) {
-					failures.push(
-						`${columnPath} must reference ${candidateColumn.references.model}.${candidateColumn.references.column} ON DELETE ${candidateColumn.references.onDelete ?? "no action"}.`
-					);
-				}
-			}
+			checkColumnCompatibility(
+				`${modelName}.${propertyName}`,
+				candidateColumn,
+				liveModel,
+				live,
+				propertyName,
+				failures
+			);
 		}
 
 		for (const [propertyName, liveColumn] of Object.entries(

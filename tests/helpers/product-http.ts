@@ -7,6 +7,7 @@ import { createAuth } from "../../src/worker/auth";
 import { api } from "../../src/worker/api";
 import { productFixture } from "./product";
 import { testBindings } from "./worker";
+import type { JsonValue } from "./json";
 
 export const origin = "http://localhost:4321";
 export const executionContext = {
@@ -19,7 +20,7 @@ export const executionContext = {
 // Better Auth. `request` sends the owner's bearer token unless given another.
 export async function signedInApi() {
 	const f = productFixture();
-	const observedStatuses: number[] = [];
+	const observedStatuses: Array<number> = [];
 	const env = testBindings({
 		TURRET_MODE: "off",
 		TURRET_METRICS: {
@@ -59,23 +60,21 @@ export async function signedInApi() {
 	async function request(
 		path: string,
 		method = "GET",
-		body?: unknown,
+		body?: JsonValue,
 		bearer = token
 	) {
-		return app.request(
-			`${origin}/api${path}`,
-			{
-				method,
-				headers: {
-					"Content-Type": "application/json",
-					...(bearer ? { Authorization: `Bearer ${bearer}` } : {}),
-					Origin: origin,
-				},
-				...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-			},
-			env,
-			executionContext
-		);
+		const headers = new Headers({
+			"Content-Type": "application/json",
+			Origin: origin,
+		});
+		if (bearer) {
+			headers.set("Authorization", `Bearer ${bearer}`);
+		}
+		const init: RequestInit = { method, headers };
+		if (body !== undefined) {
+			init.body = JSON.stringify(body);
+		}
+		return app.request(`${origin}/api${path}`, init, env, executionContext);
 	}
 	return { f, env, app, token, request, observedStatuses };
 }

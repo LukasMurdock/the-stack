@@ -5,12 +5,13 @@ import { createSqliteD1 } from "./sqlite-d1";
 import type { OperationContext } from "../../src/features/shared/context";
 
 export function productFixture(sqlite = migratedSqlite("core")) {
-	for (const id of ["owner", "editor", "viewer", "outsider"])
+	for (const id of ["owner", "editor", "viewer", "outsider"]) {
 		sqlite
 			.prepare(
 				"insert into auth_user (id, name, email, email_verified) values (?, ?, ?, 1)"
 			)
 			.run(id, id, `${id}@example.test`);
+	}
 	const binding = createSqliteD1(sqlite);
 	const db = makeCoreDb(binding);
 	function actor(userId: string): OperationContext {
@@ -30,9 +31,10 @@ export async function organizationFixture() {
 	const organization = await createOrganization(f.actor("owner"), {
 		name: "Studio",
 	});
-	for (const role of ["editor", "viewer"])
+	for (const role of ["editor", "viewer"]) {
 		f.sqlite
 			.prepare("insert into memberships values (?, ?, ?)")
 			.run(organization.id, role, role);
+	}
 	return { ...f, organizationId: organization.id };
 }

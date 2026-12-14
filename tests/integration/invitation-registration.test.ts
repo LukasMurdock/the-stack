@@ -117,8 +117,9 @@ test("a live invitation permits matching registration, but membership still requ
 		console,
 		"log",
 		(label: string, payload?: { url?: string }) => {
-			if (label === "[email:log-only:url]")
+			if (label === "[email:log-only:url]") {
 				verificationUrl = payload?.url;
+			}
 		}
 	);
 	const callbackURL = `${origin}/app/invitations#${invitation.token}`;

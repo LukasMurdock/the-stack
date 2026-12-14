@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import type { SpawnSyncReturns } from "node:child_process";
 import {
 	chmodSync,
 	cpSync,
@@ -14,8 +15,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import test from "node:test";
+import test, { after, before, describe } from "node:test";
 import { z } from "zod";
+import { appName } from "../../config/cloudflare.mjs";
 
 // `just` is not installed by `pnpm install`, so every documented command and
 // CI step must be a package.json script; the justfile only aliases them.
@@ -33,7 +35,7 @@ const scripts = new Set(
 // pnpm's own commands, which docs may use without a script of that name.
 const pnpmCommands = new Set(["install", "exec", "dlx", "add", "run"]);
 
-function markdownFiles(directory: string): string[] {
+function markdownFiles(directory: string): Array<string> {
 	return readdirSync(directory, { recursive: true, encoding: "utf8" })
 		.filter((name) => name.endsWith(".md"))
 		.map((name) => path.join(directory, name));
@@ -49,14 +51,14 @@ const documented = [
 	...markdownFiles("src/content/docs"),
 ];
 
-function temporaryDirectory(t: test.TestContext, prefix: string) {
+function createTempDir(prefix: string, cleanups: Array<() => void>): string {
 	const directory = mkdtempSync(path.join(tmpdir(), prefix));
-	t.after(() => rmSync(directory, { recursive: true, force: true }));
+	cleanups.push(() => rmSync(directory, { recursive: true, force: true }));
 	return directory;
 }
 
 function runNode(
-	args: readonly string[],
+	args: ReadonlyArray<string>,
 	env: Readonly<Record<string, string>> = {}
 ) {
 	return spawnSync(process.execPath, args, {
@@ -68,7 +70,7 @@ function runNode(
 }
 
 test("every `pnpm <name>` in CI, the justfile and docs names a script", () => {
-	const missing: string[] = [];
+	const missing: Array<string> = [];
 	let commandCount = 0;
 	for (const file of documented) {
 		const text = readFileSync(file, "utf8");
@@ -77,10 +79,13 @@ test("every `pnpm <name>` in CI, the justfile and docs names a script", () => {
 			/(?:^\s*|`|run: |&& )pnpm (?:-s )?(?:run )?([a-z][\w:-]*)/gm
 		)) {
 			const name = match[1];
-			if (name === undefined) continue;
+			if (name === undefined) {
+				continue;
+			}
 			commandCount++;
-			if (!scripts.has(name) && !pnpmCommands.has(name))
+			if (!scripts.has(name) && !pnpmCommands.has(name)) {
 				missing.push(`${file}: pnpm ${name}`);
+			}
 		}
 	}
 	assert.ok(commandCount > 20, `only ${commandCount} commands matched`);
@@ -101,60 +106,11 @@ test("CI never needs just, and each just recipe only calls pnpm", () => {
 	assert.deepEqual(other, []);
 });
 
-test("find-d1-sqlite points a fresh checkout at local setup", (t) => {
-	const directory = temporaryDirectory(t, "stack-find-d1-");
-	const fresh = runNode([
-		"scripts/find-d1-sqlite.mjs",
-		"core_users",
-		path.join(directory, "missing"),
-	]);
-	assert.equal(fresh.status, 1);
-	assert.match(fresh.stderr, /No local D1 state at .*missing/);
-	assert.match(fresh.stderr, /pnpm local:setup/);
-	// State exists but lacks the table: migrations, not setup, are missing.
-	const empty = runNode([
-		"scripts/find-d1-sqlite.mjs",
-		"core_users",
-		directory,
-	]);
-	assert.equal(empty.status, 1);
-	assert.match(empty.stderr, /pnpm db:local:migrate/);
-	const usage = runNode(["scripts/find-d1-sqlite.mjs"]);
-	assert.equal(usage.status, 1);
-	assert.match(usage.stderr, /Usage:/);
-});
-
-test("pnpm logs tails the configured app name and forwards arguments", async (t) => {
-	const { appName } = await import("../../config/cloudflare.mjs");
-	const bin = temporaryDirectory(t, "stack-logs-bin-");
-	const fake = path.join(bin, "wrangler");
-	writeFileSync(
-		fake,
-		`#!${process.execPath}\nprocess.stdout.write(JSON.stringify(process.argv.slice(2)));\nprocess.exitCode = 3;\n`
-	);
-	chmodSync(fake, 0o755);
-	const PATH = `${bin}${path.delimiter}${process.env.PATH ?? ""}`;
-	const forwarded = runNode(["scripts/logs.ts", "--format", "json"], {
-		PATH,
-	});
-	assert.equal(forwarded.status, 3, forwarded.stderr);
-	assert.deepEqual(JSON.parse(forwarded.stdout), [
-		"tail",
-		appName,
-		"--format",
-		"json",
-	]);
-	const empty = temporaryDirectory(t, "stack-logs-empty-");
-	const missing = runNode(["scripts/logs.ts"], { PATH: empty });
-	assert.equal(missing.status, 1);
-	assert.match(missing.stderr, /wrangler was not found.*pnpm logs/);
-});
-
 // A copy of the checkout's files (including uncommitted edits) sharing its
 // node_modules, so a command can rewrite generated files without touching the
 // working tree that concurrent tests, tsc and lint read.
-function isolatedCheckout(t: test.TestContext) {
-	const copy = temporaryDirectory(t, "stack-checkout-");
+function isolatedCheckout(cleanups: Array<() => void>) {
+	const copy = createTempDir("stack-checkout-", cleanups);
 	const listed = spawnSync(
 		"git",
 		["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
@@ -163,7 +119,9 @@ function isolatedCheckout(t: test.TestContext) {
 	assert.equal(listed.status, 0, listed.stderr);
 	for (const file of listed.stdout.split("\0")) {
 		// Deleted-but-tracked files are listed too; skip them.
-		if (file === "" || !existsSync(path.join(root, file))) continue;
+		if (file === "" || !existsSync(path.join(root, file))) {
+			continue;
+		}
 		// Tracked symlinks (e.g. .agents/skills) are copied as links.
 		cpSync(path.join(root, file), path.join(copy, file), {
 			recursive: true,
@@ -177,44 +135,125 @@ function isolatedCheckout(t: test.TestContext) {
 	return copy;
 }
 
-test("pnpm routes regenerates a stale route tree", (t) => {
+describe("script CLI commands", () => {
+	const cleanups: Array<() => void> = [];
 	const tree = "src/react-app/routeTree.gen.ts";
-	const expected = readFileSync(tree, "utf8");
-	const copy = isolatedCheckout(t);
-	writeFileSync(path.join(copy, tree), "// stale\n");
-	const result = spawnSync("pnpm", ["routes"], {
-		cwd: copy,
-		encoding: "utf8",
-		timeout: COMMAND_TIMEOUT_MS,
-	});
-	assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
-	assert.equal(readFileSync(path.join(copy, tree), "utf8"), expected);
-});
+	let expectedTree = "";
+	let regeneratedTree = "";
+	let freshD1: SpawnSyncReturns<string> | undefined;
+	let emptyD1: SpawnSyncReturns<string> | undefined;
+	let usageD1: SpawnSyncReturns<string> | undefined;
+	let forwardedLogs: SpawnSyncReturns<string> | undefined;
+	let missingLogs: SpawnSyncReturns<string> | undefined;
+	let routesResult: SpawnSyncReturns<string> | undefined;
+	let newRouteResult: SpawnSyncReturns<string> | undefined;
+	let newRouteFile = "";
+	let newRouteUsage: SpawnSyncReturns<string> | undefined;
 
-test("routes:new scaffolds a route and names the regeneration command", (t) => {
-	const directory = temporaryDirectory(t, "stack-new-route-");
-	mkdirSync(path.join(directory, "src/react-app/routes"), {
-		recursive: true,
+	before(() => {
+		const d1Dir = createTempDir("stack-find-d1-", cleanups);
+		freshD1 = runNode([
+			"scripts/find-d1-sqlite.mjs",
+			"core_users",
+			path.join(d1Dir, "missing"),
+		]);
+		emptyD1 = runNode(["scripts/find-d1-sqlite.mjs", "core_users", d1Dir]);
+		usageD1 = runNode(["scripts/find-d1-sqlite.mjs"]);
+
+		const bin = createTempDir("stack-logs-bin-", cleanups);
+		const fake = path.join(bin, "wrangler");
+		writeFileSync(
+			fake,
+			`#!${process.execPath}\nprocess.stdout.write(JSON.stringify(process.argv.slice(2)));\nprocess.exitCode = 3;\n`
+		);
+		chmodSync(fake, 0o755);
+		const PATH = `${bin}${path.delimiter}${process.env.PATH ?? ""}`;
+		forwardedLogs = runNode(["scripts/logs.ts", "--format", "json"], {
+			PATH,
+		});
+		const empty = createTempDir("stack-logs-empty-", cleanups);
+		missingLogs = runNode(["scripts/logs.ts"], { PATH: empty });
+
+		expectedTree = readFileSync(tree, "utf8");
+		const copy = isolatedCheckout(cleanups);
+		writeFileSync(path.join(copy, tree), "// stale\n");
+		routesResult = spawnSync("pnpm", ["routes"], {
+			cwd: copy,
+			encoding: "utf8",
+			timeout: COMMAND_TIMEOUT_MS,
+		});
+		regeneratedTree = readFileSync(path.join(copy, tree), "utf8");
+
+		const newRouteDir = createTempDir("stack-new-route-", cleanups);
+		mkdirSync(path.join(newRouteDir, "src/react-app/routes"), {
+			recursive: true,
+		});
+		newRouteResult = spawnSync(
+			process.execPath,
+			[path.join(root, "scripts/new-route.mjs"), "_public/reports"],
+			{ cwd: newRouteDir, encoding: "utf8", timeout: COMMAND_TIMEOUT_MS }
+		);
+		const scaffolded = path.join(
+			newRouteDir,
+			"src/react-app/routes/_public/reports.tsx"
+		);
+		newRouteFile = existsSync(scaffolded)
+			? readFileSync(scaffolded, "utf8")
+			: "";
+		newRouteUsage = spawnSync(
+			process.execPath,
+			[path.join(root, "scripts/new-route.mjs")],
+			{ cwd: newRouteDir, encoding: "utf8", timeout: COMMAND_TIMEOUT_MS }
+		);
 	});
-	const result = spawnSync(
-		process.execPath,
-		[path.join(root, "scripts/new-route.mjs"), "_public/reports"],
-		{ cwd: directory, encoding: "utf8", timeout: COMMAND_TIMEOUT_MS }
-	);
-	assert.equal(result.status, 0, result.stderr);
-	assert.match(result.stdout, /pnpm routes/);
-	assert.match(
-		readFileSync(
-			path.join(directory, "src/react-app/routes/_public/reports.tsx"),
-			"utf8"
-		),
-		/createFileRoute\("\/_public\/reports"\)/
-	);
-	const usage = spawnSync(
-		process.execPath,
-		[path.join(root, "scripts/new-route.mjs")],
-		{ cwd: directory, encoding: "utf8", timeout: COMMAND_TIMEOUT_MS }
-	);
-	assert.equal(usage.status, 1);
-	assert.match(usage.stderr, /Usage: pnpm routes:new/);
+
+	after(() => {
+		for (const cleanup of cleanups) {
+			cleanup();
+		}
+	});
+
+	test("find-d1-sqlite points a fresh checkout at local setup", () => {
+		assert.ok(freshD1 && emptyD1 && usageD1);
+		assert.equal(freshD1.status, 1);
+		assert.match(freshD1.stderr, /No local D1 state at .*missing/);
+		assert.match(freshD1.stderr, /pnpm local:setup/);
+		// State exists but lacks the table: migrations, not setup, are missing.
+		assert.equal(emptyD1.status, 1);
+		assert.match(emptyD1.stderr, /pnpm db:local:migrate/);
+		assert.equal(usageD1.status, 1);
+		assert.match(usageD1.stderr, /Usage:/);
+	});
+
+	test("pnpm logs tails the configured app name and forwards arguments", () => {
+		assert.ok(forwardedLogs && missingLogs);
+		assert.equal(forwardedLogs.status, 3, forwardedLogs.stderr);
+		assert.deepEqual(JSON.parse(forwardedLogs.stdout), [
+			"tail",
+			appName,
+			"--format",
+			"json",
+		]);
+		assert.equal(missingLogs.status, 1);
+		assert.match(missingLogs.stderr, /wrangler was not found.*pnpm logs/);
+	});
+
+	test("pnpm routes regenerates a stale route tree", () => {
+		assert.ok(routesResult);
+		assert.equal(
+			routesResult.status,
+			0,
+			`${routesResult.stdout}\n${routesResult.stderr}`
+		);
+		assert.equal(regeneratedTree, expectedTree);
+	});
+
+	test("routes:new scaffolds a route and names the regeneration command", () => {
+		assert.ok(newRouteResult && newRouteUsage);
+		assert.equal(newRouteResult.status, 0, newRouteResult.stderr);
+		assert.match(newRouteResult.stdout, /pnpm routes/);
+		assert.match(newRouteFile, /createFileRoute\("\/_public\/reports"\)/);
+		assert.equal(newRouteUsage.status, 1);
+		assert.match(newRouteUsage.stderr, /Usage: pnpm routes:new/);
+	});
 });

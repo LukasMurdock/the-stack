@@ -5,7 +5,8 @@ import {
 import { useSyncExternalStore, useState } from "react";
 
 import { getTurretContext, subscribeTurretSession } from "./context";
-import { submitUserFeedback, type TurretFeedbackKind } from "./feedback";
+import { submitUserFeedback } from "./feedback";
+import type { TurretFeedbackKind } from "./feedback";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -64,9 +65,11 @@ function TurretFeedbackWidget() {
 			setSent(true);
 			setMessage("");
 			setContact("");
-		} catch (err) {
+		} catch (error_) {
 			setError(
-				err instanceof Error ? err.message : "Failed to send feedback"
+				error_ instanceof Error
+					? error_.message
+					: "Failed to send feedback"
 			);
 		} finally {
 			setSubmitting(false);
@@ -115,7 +118,9 @@ function TurretFeedbackWidget() {
 								onValueChange={(v) => {
 									const parsed =
 										turretFeedbackKindSchema.safeParse(v);
-									if (parsed.success) setKind(parsed.data);
+									if (parsed.success) {
+										setKind(parsed.data);
+									}
 								}}
 							>
 								<SelectTrigger className="mt-1">

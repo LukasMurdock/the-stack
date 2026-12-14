@@ -1,11 +1,13 @@
 import { sql } from "drizzle-orm";
+import { z } from "zod";
 import type { TurretDb } from "../../bindings/d1/turret/db";
+import type { turretRequestSpans } from "../../bindings/d1/turret/schema";
 import {
 	TURRET_NEARBY_AFTER_MS,
 	TURRET_NEARBY_BEFORE_MS,
 	TURRET_REPLAY_LEAD_MS,
-	type TurretInvestigationExport,
 } from "../../contracts/turret-investigation-export";
+import type { TurretInvestigationExport } from "../../contracts/turret-investigation-export";
 import { readRecovery } from "./recovery";
 
 const TIMELINE_REQUESTS_MAX = 50;
@@ -16,6 +18,8 @@ const NOTES_MAX = 50;
 // User-provided text is bounded so one report can't dominate the export.
 const REPORT_TEXT_MAX = 1000;
 const TIMELINE_TEXT_MAX = 300;
+
+const noteDetailSchema = z.object({ body: z.string() });
 
 function clip(text: string, max: number) {
 	return text.length > max ? `${text.slice(0, max)}…` : text;
@@ -43,6 +47,11 @@ type IssueDetail = {
 	}>;
 	links: Array<{ url: string }>;
 };
+
+type RequestSpanSummary = Pick<
+	typeof turretRequestSpans.$inferSelect,
+	"kind" | "durationMs" | "sqlShape" | "errorMessage"
+>;
 
 type OccurrenceContext = {
 	occurrence: {
@@ -75,12 +84,7 @@ type OccurrenceContext = {
 		d1RowsWritten: number;
 		d1ErrorsCount: number;
 	} | null;
-	requestSpans: Array<{
-		kind: string;
-		durationMs: number;
-		sqlShape: string | null;
-		errorMessage: string | null;
-	}>;
+	requestSpans: Array<RequestSpanSummary>;
 };
 
 type Report = {
@@ -93,137 +97,136 @@ type Report = {
 	replayAvailable: boolean;
 };
 
-// Assembles the export around one focus: an occurrence, a linked report, or
-// nothing when the issue has neither.
-export async function buildInvestigationExport(input: {
-	db: TurretDb;
-	appUrl: string;
-	issue: IssueDetail;
-	focus:
-		| { kind: "error"; context: OccurrenceContext }
-		| { kind: "report"; report: Report }
-		| null;
-	now: number;
-}): Promise<TurretInvestigationExport> {
-	const { db, issue, focus, now } = input;
-	const fingerprint = issue.fingerprint;
-	const adminUrl = (path: string, search: Record<string, string>) => {
-		const url = new URL(`/app/ts_admin/turret/${path}`, input.appUrl);
-		for (const [key, value] of Object.entries(search))
-			url.searchParams.set(key, value);
-		return url.toString();
+type ExportFocus =
+	| { kind: "error"; context: OccurrenceContext }
+	| { kind: "report"; report: Report }
+	| null;
+
+type FocusMetadata = {
+	focusTs: number | null;
+	sessionId: string | null;
+	replayAvailable: boolean;
+	focusSearch: Record<string, string>;
+	focusId: string | null;
+	request: OccurrenceContext["request"];
+};
+
+function extractFocusMetadata(focus: ExportFocus): FocusMetadata {
+	if (focus === null) {
+		return {
+			focusTs: null,
+			sessionId: null,
+			replayAvailable: false,
+			focusSearch: {},
+			focusId: null,
+			request: null,
+		};
+	}
+	if (focus.kind === "error") {
+		return {
+			focusTs: focus.context.occurrence.ts,
+			sessionId: focus.context.occurrence.sessionId,
+			replayAvailable: focus.context.occurrence.replayAvailable,
+			focusSearch: { event: focus.context.occurrence.id },
+			focusId: focus.context.occurrence.id,
+			request: focus.context.request,
+		};
+	}
+	return {
+		focusTs: focus.report.ts,
+		sessionId: focus.report.sessionId,
+		replayAvailable: focus.report.replayAvailable,
+		focusSearch: { report: focus.report.id },
+		focusId: focus.report.id,
+		request: null,
 	};
+}
 
-	const focusTs =
-		focus?.kind === "error"
-			? focus.context.occurrence.ts
-			: focus?.kind === "report"
-				? focus.report.ts
-				: null;
-	const sessionId =
-		focus?.kind === "error"
-			? focus.context.occurrence.sessionId
-			: focus?.kind === "report"
-				? focus.report.sessionId
-				: null;
-	const replayAvailable =
-		focus?.kind === "error"
-			? focus.context.occurrence.replayAvailable
-			: focus?.kind === "report"
-				? focus.report.replayAvailable
-				: false;
-	const replayStart =
-		focusTs === null ? null : Math.max(0, focusTs - TURRET_REPLAY_LEAD_MS);
-	const focusSearch: Record<string, string> =
-		focus?.kind === "error"
-			? { event: focus.context.occurrence.id }
-			: focus?.kind === "report"
-				? { report: focus.report.id }
-				: {};
+type TimelineRequestRow = {
+	id: string;
+	ts: number;
+	method: string;
+	path: string;
+	status: number;
+	durationMs: number;
+	d1QueriesCount: number;
+	d1QueriesTimeMs: number;
+};
 
-	const window =
-		focusTs === null
-			? null
-			: {
-					from: focusTs - TURRET_NEARBY_BEFORE_MS,
-					to: focusTs + TURRET_NEARBY_AFTER_MS,
-				};
-	const inSession = sessionId !== null && window !== null;
-	const [requests, errors, sessionReports, reports, notes, recovery] =
-		await Promise.all([
-			inSession
-				? db.all<{
-						id: string;
-						ts: number;
-						method: string;
-						path: string;
-						status: number;
-						durationMs: number;
-						d1QueriesCount: number;
-						d1QueriesTimeMs: number;
-					}>(sql`
-					SELECT id, ts, method, path, status, duration_ms AS durationMs,
-						d1_queries_count AS d1QueriesCount,
-						d1_queries_time_ms AS d1QueriesTimeMs
-					FROM turret_request_breadcrumbs
-					WHERE session_id = ${sessionId}
-						AND ts >= ${window.from} AND ts < ${window.to}
-					ORDER BY ts ASC, id ASC LIMIT ${TIMELINE_REQUESTS_MAX}
-				`)
-				: [],
-			inSession
-				? db.all<{
-						id: string;
-						ts: number;
-						source: string;
-						message: string | null;
-						fingerprint: string | null;
-					}>(sql`
-					SELECT id, ts, source, message, fingerprint
-					FROM turret_session_errors
-					WHERE session_id = ${sessionId}
-						AND ts >= ${window.from} AND ts < ${window.to}
-					ORDER BY ts ASC, id ASC LIMIT ${TIMELINE_ERRORS_MAX}
-				`)
-				: [],
-			inSession
-				? db.all<{
-						id: string;
-						ts: number;
-						kind: string;
-						message: string;
-					}>(sql`
-					SELECT id, ts, kind, message
-					FROM turret_user_feedback
-					WHERE session_id = ${sessionId}
-						AND ts >= ${window.from} AND ts < ${window.to}
-					ORDER BY ts ASC, id ASC LIMIT ${TIMELINE_REPORTS_MAX}
-				`)
-				: [],
-			db.all<{ ts: number; kind: string; message: string }>(sql`
-				SELECT fb.ts, fb.kind, fb.message
-				FROM turret_issue_feedback l
-				JOIN turret_user_feedback fb ON fb.id = l.feedback_id
-				WHERE l.fingerprint = ${fingerprint}
-				ORDER BY fb.ts DESC, fb.id DESC LIMIT ${REPORTS_MAX}
-			`),
-			db.all<{ createdAt: number; detailJson: string }>(sql`
-				SELECT created_at AS createdAt, detail_json AS detailJson
-				FROM turret_issue_activity
-				WHERE fingerprint = ${fingerprint} AND kind = 'note'
-				ORDER BY created_at ASC, rowid ASC LIMIT ${NOTES_MAX}
-			`),
-			readRecovery(db, fingerprint, now),
-		]);
+type TimelineErrorRow = {
+	id: string;
+	ts: number;
+	source: string;
+	message: string | null;
+	fingerprint: string | null;
+};
 
-	const focusId =
-		focus?.kind === "error"
-			? focus.context.occurrence.id
-			: focus?.kind === "report"
-				? focus.report.id
-				: null;
-	const request = focus?.kind === "error" ? focus.context.request : null;
-	const timeline = [
+type TimelineReportRow = {
+	id: string;
+	ts: number;
+	kind: string;
+	message: string;
+};
+
+async function loadSessionTimelineRows(
+	db: TurretDb,
+	sessionId: string | null,
+	window: { from: number; to: number } | null
+): Promise<{
+	requests: Array<TimelineRequestRow>;
+	errors: Array<TimelineErrorRow>;
+	sessionReports: Array<TimelineReportRow>;
+}> {
+	if (sessionId === null || window === null) {
+		return { requests: [], errors: [], sessionReports: [] };
+	}
+	const [requests, errors, sessionReports] = await Promise.all([
+		db.all<TimelineRequestRow>(sql`
+			SELECT id, ts, method, path, status, duration_ms AS durationMs,
+				d1_queries_count AS d1QueriesCount,
+				d1_queries_time_ms AS d1QueriesTimeMs
+			FROM turret_request_breadcrumbs
+			WHERE session_id = ${sessionId}
+				AND ts >= ${window.from} AND ts < ${window.to}
+			ORDER BY ts ASC, id ASC LIMIT ${TIMELINE_REQUESTS_MAX}
+		`),
+		db.all<TimelineErrorRow>(sql`
+			SELECT id, ts, source, message, fingerprint
+			FROM turret_session_errors
+			WHERE session_id = ${sessionId}
+				AND ts >= ${window.from} AND ts < ${window.to}
+			ORDER BY ts ASC, id ASC LIMIT ${TIMELINE_ERRORS_MAX}
+		`),
+		db.all<TimelineReportRow>(sql`
+			SELECT id, ts, kind, message
+			FROM turret_user_feedback
+			WHERE session_id = ${sessionId}
+				AND ts >= ${window.from} AND ts < ${window.to}
+			ORDER BY ts ASC, id ASC LIMIT ${TIMELINE_REPORTS_MAX}
+		`),
+	]);
+	return { requests, errors, sessionReports };
+}
+
+function buildTimeline(args: {
+	requests: Array<TimelineRequestRow>;
+	errors: Array<TimelineErrorRow>;
+	sessionReports: Array<TimelineReportRow>;
+	fingerprint: string;
+	requestId: string | undefined;
+	focusId: string | null;
+	focusTs: number | null;
+}): TurretInvestigationExport["timeline"] {
+	const {
+		requests,
+		errors,
+		sessionReports,
+		fingerprint,
+		requestId,
+		focusId,
+		focusTs,
+	} = args;
+	return [
 		...requests.map((r) => ({
 			ts: r.ts,
 			kind: "request" as const,
@@ -232,7 +235,7 @@ export async function buildInvestigationExport(input: {
 					? `, ${r.d1QueriesCount} D1 queries (${r.d1QueriesTimeMs}ms)`
 					: ""
 			}`,
-			focus: r.id === request?.id,
+			focus: r.id === requestId,
 		})),
 		...errors.map((e) => ({
 			ts: e.ts,
@@ -251,36 +254,180 @@ export async function buildInvestigationExport(input: {
 	]
 		.sort((a, b) => a.ts - b.ts)
 		.map((entry) => ({ ...entry, offsetMs: entry.ts - (focusTs ?? 0) }));
+}
 
-	const notCaptured = [
+function buildNotCapturedReasons(args: {
+	focus: ExportFocus;
+	replayAvailable: boolean;
+	request: OccurrenceContext["request"];
+	requestCount: number;
+}): Array<string> {
+	const { focus, replayAvailable, request, requestCount } = args;
+	const reasons = [
 		"Browser console output and the visual replay are not included; open the replay to see them.",
-		...(focus === null
-			? ["The issue has no retained occurrence or report to focus on."]
-			: []),
-		...(focus !== null && !replayAvailable
-			? ["The focused evidence has no playable replay."]
-			: []),
-		...(focus?.kind === "error" &&
-		focus.context.occurrence.correlation.requestId &&
-		!request
-			? ["No request breadcrumb matched the occurrence's request ID."]
-			: []),
-		...(focus?.kind === "error" &&
-		(focus.context.occurrence.correlation.requestId ||
-			focus.context.occurrence.correlation.rayId)
-			? [
-					"Cloudflare traces are sampled, so this request may have none; search Workers traces by request ID or Ray ID.",
-				]
-			: []),
-		...(focus?.kind === "error" && focus.context.occurrence.stack
-			? ["Stacks are runtime stacks; source maps were not applied."]
-			: []),
-		...(requests.length >= TIMELINE_REQUESTS_MAX
-			? [
-					`The timeline shows the first ${TIMELINE_REQUESTS_MAX} requests in its window.`,
-				]
-			: []),
 	];
+	if (focus === null) {
+		reasons.push(
+			"The issue has no retained occurrence or report to focus on."
+		);
+	} else if (!replayAvailable) {
+		reasons.push("The focused evidence has no playable replay.");
+	}
+	if (focus?.kind === "error") {
+		const { correlation, stack } = focus.context.occurrence;
+		if (correlation.requestId && !request) {
+			reasons.push(
+				"No request breadcrumb matched the occurrence's request ID."
+			);
+		}
+		if (correlation.requestId || correlation.rayId) {
+			reasons.push(
+				"Cloudflare traces are sampled, so this request may have none; search Workers traces by request ID or Ray ID."
+			);
+		}
+		if (stack) {
+			reasons.push(
+				"Stacks are runtime stacks; source maps were not applied."
+			);
+		}
+	}
+	if (requestCount >= TIMELINE_REQUESTS_MAX) {
+		reasons.push(
+			`The timeline shows the first ${TIMELINE_REQUESTS_MAX} requests in its window.`
+		);
+	}
+	return reasons;
+}
+
+function formatExportFocus(
+	focus: ExportFocus,
+	request: OccurrenceContext["request"]
+): TurretInvestigationExport["focus"] {
+	if (focus === null) {
+		return null;
+	}
+	if (focus.kind === "report") {
+		return {
+			kind: "report",
+			id: focus.report.id,
+			ts: focus.report.ts,
+			reportKind: focus.report.kind,
+			message: clip(focus.report.message, REPORT_TEXT_MAX),
+			page: focus.report.url,
+		};
+	}
+	const { occurrence, requestSpans } = focus.context;
+	return {
+		kind: "error",
+		id: occurrence.id,
+		ts: occurrence.ts,
+		source: occurrence.source,
+		message: occurrence.message,
+		stack: occurrence.stack,
+		requestId: occurrence.correlation.requestId,
+		rayId: occurrence.correlation.rayId,
+		deployment: occurrence.correlation.workerVersion,
+		route: occurrence.correlation.route,
+		httpStatus: occurrence.correlation.status,
+		request: request
+			? {
+					method: request.method,
+					path: request.path,
+					status: request.status,
+					durationMs: request.durationMs,
+					requestId: request.requestId,
+					rayId: request.rayId,
+					database: {
+						queries: request.d1QueriesCount,
+						timeMs: request.d1QueriesTimeMs,
+						rowsRead: request.d1RowsRead,
+						rowsWritten: request.d1RowsWritten,
+						errors: request.d1ErrorsCount,
+					},
+					spans: requestSpans.map((s) => ({
+						kind: s.kind,
+						durationMs: s.durationMs,
+						statement: s.sqlShape,
+						error: s.errorMessage,
+					})),
+				}
+			: null,
+	};
+}
+
+function parseNoteBody(detailJson: string): string {
+	const parsed = noteDetailSchema.safeParse(JSON.parse(detailJson));
+	return parsed.success ? parsed.data.body : "";
+}
+
+// Assembles the export around one focus: an occurrence, a linked report, or
+// nothing when the issue has neither.
+export async function buildInvestigationExport(input: {
+	db: TurretDb;
+	appUrl: string;
+	issue: IssueDetail;
+	focus: ExportFocus;
+	now: number;
+}): Promise<TurretInvestigationExport> {
+	const { db, issue, focus, now } = input;
+	const fingerprint = issue.fingerprint;
+	const adminUrl = (path: string, search: Record<string, string>) => {
+		const url = new URL(`/app/ts_admin/turret/${path}`, input.appUrl);
+		for (const [key, value] of Object.entries(search)) {
+			url.searchParams.set(key, value);
+		}
+		return url.toString();
+	};
+
+	const {
+		focusTs,
+		sessionId,
+		replayAvailable,
+		focusSearch,
+		focusId,
+		request,
+	} = extractFocusMetadata(focus);
+	const replayStart =
+		focusTs === null ? null : Math.max(0, focusTs - TURRET_REPLAY_LEAD_MS);
+	const window =
+		focusTs === null
+			? null
+			: {
+					from: focusTs - TURRET_NEARBY_BEFORE_MS,
+					to: focusTs + TURRET_NEARBY_AFTER_MS,
+				};
+
+	const [timelineRows, reports, notes, recovery] = await Promise.all([
+		loadSessionTimelineRows(db, sessionId, window),
+		db.all<{ ts: number; kind: string; message: string }>(sql`
+			SELECT fb.ts, fb.kind, fb.message
+			FROM turret_issue_feedback l
+			JOIN turret_user_feedback fb ON fb.id = l.feedback_id
+			WHERE l.fingerprint = ${fingerprint}
+			ORDER BY fb.ts DESC, fb.id DESC LIMIT ${REPORTS_MAX}
+		`),
+		db.all<{ createdAt: number; detailJson: string }>(sql`
+			SELECT created_at AS createdAt, detail_json AS detailJson
+			FROM turret_issue_activity
+			WHERE fingerprint = ${fingerprint} AND kind = 'note'
+			ORDER BY created_at ASC, rowid ASC LIMIT ${NOTES_MAX}
+		`),
+		readRecovery(db, fingerprint, now),
+	]);
+
+	const timeline = buildTimeline({
+		...timelineRows,
+		fingerprint,
+		requestId: request?.id,
+		focusId,
+		focusTs,
+	});
+	const notCaptured = buildNotCapturedReasons({
+		focus,
+		replayAvailable,
+		request,
+		requestCount: timelineRows.requests.length,
+	});
 
 	return {
 		version: 1,
@@ -310,61 +457,7 @@ export async function buildInvestigationExport(input: {
 				lastSeenAt: d.lastSeenAt,
 			})),
 		},
-		focus:
-			focus?.kind === "error"
-				? {
-						kind: "error",
-						id: focus.context.occurrence.id,
-						ts: focus.context.occurrence.ts,
-						source: focus.context.occurrence.source,
-						message: focus.context.occurrence.message,
-						stack: focus.context.occurrence.stack,
-						requestId:
-							focus.context.occurrence.correlation.requestId,
-						rayId: focus.context.occurrence.correlation.rayId,
-						deployment:
-							focus.context.occurrence.correlation.workerVersion,
-						route: focus.context.occurrence.correlation.route,
-						httpStatus: focus.context.occurrence.correlation.status,
-						request: request
-							? {
-									method: request.method,
-									path: request.path,
-									status: request.status,
-									durationMs: request.durationMs,
-									requestId: request.requestId,
-									rayId: request.rayId,
-									database: {
-										queries: request.d1QueriesCount,
-										timeMs: request.d1QueriesTimeMs,
-										rowsRead: request.d1RowsRead,
-										rowsWritten: request.d1RowsWritten,
-										errors: request.d1ErrorsCount,
-									},
-									spans: focus.context.requestSpans.map(
-										(s) => ({
-											kind: s.kind,
-											durationMs: s.durationMs,
-											statement: s.sqlShape,
-											error: s.errorMessage,
-										})
-									),
-								}
-							: null,
-					}
-				: focus?.kind === "report"
-					? {
-							kind: "report",
-							id: focus.report.id,
-							ts: focus.report.ts,
-							reportKind: focus.report.kind,
-							message: clip(
-								focus.report.message,
-								REPORT_TEXT_MAX
-							),
-							page: focus.report.url,
-						}
-					: null,
+		focus: formatExportFocus(focus, request),
 		replay: {
 			available: replayAvailable,
 			url:
@@ -383,19 +476,10 @@ export async function buildInvestigationExport(input: {
 			kind: r.kind,
 			message: clip(r.message, REPORT_TEXT_MAX),
 		})),
-		notes: notes.map((n) => {
-			const detail: unknown = JSON.parse(n.detailJson);
-			return {
-				createdAt: n.createdAt,
-				body:
-					detail &&
-					typeof detail === "object" &&
-					"body" in detail &&
-					typeof detail.body === "string"
-						? detail.body
-						: "",
-			};
-		}),
+		notes: notes.map((n) => ({
+			createdAt: n.createdAt,
+			body: parseNoteBody(n.detailJson),
+		})),
 		links: issue.links.map((link) => link.url),
 		recovery: recovery
 			? {

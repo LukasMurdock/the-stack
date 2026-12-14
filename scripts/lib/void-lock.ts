@@ -45,25 +45,29 @@ export function parseVoidLock(text: string, file: string): VoidLock {
 		});
 	}
 	const parsed = lockSchema.safeParse(json);
-	if (!parsed.success)
+	if (!parsed.success) {
 		throw new Error(
 			`${file} is not a Void lock file:\n${z.prettifyError(parsed.error)}`
 		);
+	}
 	return parsed.data;
 }
 
 // Build-output keys whose recorded value differs from the authored one.
-export function buildOutputDrift(lock: VoidLock): readonly string[] {
+export function buildOutputDrift(lock: VoidLock): ReadonlyArray<string> {
 	return BUILD_OUTPUT_KEYS.filter(
 		(key) => !isDeepStrictEqual(lock.resolved[key], lock.source[key])
 	);
 }
 
 export function normalizedVoidLock(lock: VoidLock): VoidLock {
-	const resolved: Record<string, unknown> = { ...lock.resolved };
+	const resolved = { ...lock.resolved };
 	for (const key of BUILD_OUTPUT_KEYS) {
-		if (key in lock.source) resolved[key] = lock.source[key];
-		else delete resolved[key];
+		if (key in lock.source) {
+			resolved[key] = lock.source[key];
+		} else {
+			delete resolved[key];
+		}
 	}
 	const provenance = (lock.text.match(PROVENANCE) ?? [])
 		.map((line) => `${line.trim()}\n`)
@@ -77,17 +81,23 @@ export function normalizedVoidLock(lock: VoidLock): VoidLock {
 
 export function readVoidLock(root: string): VoidLock | null {
 	const file = path.join(root, VOID_LOCK_FILE);
-	if (!existsSync(file)) return null;
+	if (!existsSync(file)) {
+		return null;
+	}
 	return parseVoidLock(readFileSync(file, "utf8"), file);
 }
 
 // Rewrites void.lock.json only when a build-output key drifted; returns the
 // keys it restored (empty: nothing changed, or there is no lock yet).
-export function normalizeVoidLock(root: string): readonly string[] {
+export function normalizeVoidLock(root: string): ReadonlyArray<string> {
 	const lock = readVoidLock(root);
-	if (lock === null) return [];
+	if (lock === null) {
+		return [];
+	}
 	const drift = buildOutputDrift(lock);
-	if (drift.length === 0) return [];
+	if (drift.length === 0) {
+		return [];
+	}
 	writeFileSync(
 		path.join(root, VOID_LOCK_FILE),
 		`${JSON.stringify(normalizedVoidLock(lock), null, 2)}\n`

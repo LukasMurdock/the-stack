@@ -52,6 +52,131 @@ export function migrationChecksumProblems(
 	return problems;
 }
 
+type Flagger = (rule: Rule, problem: string) => void;
+
+function findRebuiltTables(sql: string): Set<string> {
+	const rebuiltTables = new Set<string>();
+	for (const [, rebuilt] of sql.matchAll(
+		/ALTER\s+TABLE\s+[`"[]?__new_(\w+)[`"\]]?\s+RENAME\s+TO\s+[`"[]?(\w+)[`"\]]?/gi
+	)) {
+		if (rebuilt) {
+			rebuiltTables.add(rebuilt);
+		}
+	}
+	return rebuiltTables;
+}
+
+function checkDropTables(
+	db: DatabaseSync,
+	trimmed: string,
+	rebuiltTables: ReadonlySet<string>,
+	flag: Flagger
+): void {
+	for (const [, quoted] of trimmed.matchAll(
+		/DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?([`"[]?\w+[`"\]]?)/gi
+	)) {
+		if (!quoted) {
+			continue;
+		}
+		const table = name(quoted);
+		const referencing = referencedBy(db, table);
+		if (referencing.length) {
+			flag(
+				"drop-referenced",
+				`drops ${table}, which ${referencing.join(", ")} reference${referencing.length === 1 ? "s" : ""}: on D1 the drop fails once those rows exist, or deletes them where they cascade. Add columns in place with ALTER TABLE … ADD instead of rebuilding the table.`
+			);
+		}
+		if (!rebuiltTables.has(table)) {
+			flag(
+				"contract",
+				`drops table ${table}; dropping a table breaks older Workers during rolling deploy. Annotate with \`-- migration-guard: allow contract (<why>)\` after verifying no live code reads it.`
+			);
+		}
+	}
+}
+
+function checkAlterStatements(trimmed: string, flag: Flagger): void {
+	for (const [, tableQuoted, colQuoted] of trimmed.matchAll(
+		/ALTER\s+TABLE\s+([`"[]?\w+[`"\]]?)\s+DROP\s+(?:COLUMN\s+)?([`"[]?\w+[`"\]]?)/gi
+	)) {
+		if (!tableQuoted || !colQuoted) {
+			continue;
+		}
+		flag(
+			"contract",
+			`drops column ${name(tableQuoted)}.${name(colQuoted)}; dropping a column breaks older Workers during rolling deploy. Annotate with \`-- migration-guard: allow contract (<why>)\` once no live code selects it.`
+		);
+	}
+	for (const [, tableQuoted, colQuoted] of trimmed.matchAll(
+		/ALTER\s+TABLE\s+([`"[]?\w+[`"\]]?)\s+RENAME\s+COLUMN\s+([`"[]?\w+[`"\]]?)/gi
+	)) {
+		if (!tableQuoted || !colQuoted) {
+			continue;
+		}
+		flag(
+			"contract",
+			`renames column ${name(tableQuoted)}.${name(colQuoted)}; renaming breaks older Workers during rolling deploy. Expand with a new column instead, or annotate \`-- migration-guard: allow contract (<why>)\`.`
+		);
+	}
+	for (const [, tableQuoted] of trimmed.matchAll(
+		/ALTER\s+TABLE\s+([`"[]?\w+[`"\]]?)\s+RENAME\s+TO\s+([`"[]?\w+[`"\]]?)/gi
+	)) {
+		if (!tableQuoted) {
+			continue;
+		}
+		const sourceTable = name(tableQuoted);
+		if (!sourceTable.startsWith("__new_")) {
+			flag(
+				"contract",
+				`renames table ${sourceTable}; renaming breaks older Workers during rolling deploy. Annotate \`-- migration-guard: allow contract (<why>)\` if intentional.`
+			);
+		}
+	}
+	for (const [, tableQuoted, colQuoted, rest] of trimmed.matchAll(
+		/ALTER\s+TABLE\s+([`"[]?\w+[`"\]]?)\s+ADD\s+(?:COLUMN\s+)?([`"[]?\w+[`"\]]?)([^;]*)/gi
+	)) {
+		if (!tableQuoted || !colQuoted || rest === undefined) {
+			continue;
+		}
+		if (/\bNOT\s+NULL\b/i.test(rest) && !/\bDEFAULT\b/i.test(rest)) {
+			flag(
+				"contract",
+				`adds NOT NULL column ${name(tableQuoted)}.${name(colQuoted)} without a DEFAULT; this fails on populated tables and breaks older Workers inserting rows. Add a DEFAULT or nullable column, or annotate \`-- migration-guard: allow contract (<why>)\`.`
+			);
+		}
+	}
+}
+
+function checkRebuildCopies(
+	db: DatabaseSync,
+	step: string,
+	flag: Flagger
+): void {
+	for (const [, , selected, quoted] of step.matchAll(
+		/INSERT\s+INTO\s+[`"]?__new_\w+[`"]?\s*\(([^)]*)\)\s*SELECT\s+([\s\S]+?)\s+FROM\s+([`"[]?\w+[`"\]]?)/gi
+	)) {
+		if (!selected || !quoted) {
+			continue;
+		}
+		const source = name(quoted);
+		const have = new Set(columns(db, source));
+		// Literals (NULL, 'text', numbers) and expressions aren't columns.
+		const missing = selected
+			.split(",")
+			.map((column) => column.trim())
+			.filter((column) => /^([`"[]\w+[`"\]]|[A-Za-z_]\w*)$/.test(column))
+			.filter((column) => column.toUpperCase() !== "NULL")
+			.map(name)
+			.filter((column) => !have.has(column));
+		if (missing.length) {
+			flag(
+				"copy-missing-column",
+				`copies ${missing.join(", ")} from ${source}, which doesn't have ${missing.length === 1 ? "it" : "them"} yet (drizzle-kit's rebuild): double-quoted, SQLite copies the name itself as text into every row. Copy only the old table's columns, or add the column in place.`
+			);
+		}
+	}
+}
+
 export function migrationProblems(
 	migrations: Array<Migration>,
 	allow: Record<string, Array<Rule>> = {}
@@ -69,7 +194,7 @@ export function migrationProblems(
 					`^--\\s*migration-guard:\\s*allow\\s+${rule}\\b`,
 					"m"
 				).test(migration.sql);
-			const flag = (rule: Rule, problem: string) => {
+			const flag: Flagger = (rule, problem) => {
 				if (!allowed(rule)) {
 					problems.push(`${migration.name}: ${problem}`);
 				}
@@ -83,117 +208,15 @@ export function migrationProblems(
 				);
 			}
 			// Tables rebuilt in place via __new_<table> -> <table> in this migration.
-			const rebuiltTables = new Set<string>();
-			for (const [, rebuilt] of migration.sql.matchAll(
-				/ALTER\s+TABLE\s+[`"[]?__new_(\w+)[`"\]]?\s+RENAME\s+TO\s+[`"[]?(\w+)[`"\]]?/gi
-			)) {
-				if (rebuilt) {
-					rebuiltTables.add(rebuilt);
-				}
-			}
+			const rebuiltTables = findRebuiltTables(migration.sql);
 
 			for (const step of migration.sql.split(
 				"--> statement-breakpoint"
 			)) {
 				const trimmed = step.replaceAll(/--[^\n]*/g, "").trim();
-				for (const [, quoted] of trimmed.matchAll(
-					/DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?([`"[]?\w+[`"\]]?)/gi
-				)) {
-					if (!quoted) {
-						continue;
-					}
-					const table = name(quoted);
-					const referencing = referencedBy(db, table);
-					if (referencing.length) {
-						flag(
-							"drop-referenced",
-							`drops ${table}, which ${referencing.join(", ")} reference${referencing.length === 1 ? "s" : ""}: on D1 the drop fails once those rows exist, or deletes them where they cascade. Add columns in place with ALTER TABLE … ADD instead of rebuilding the table.`
-						);
-					}
-					if (!rebuiltTables.has(table)) {
-						flag(
-							"contract",
-							`drops table ${table}; dropping a table breaks older Workers during rolling deploy. Annotate with \`-- migration-guard: allow contract (<why>)\` after verifying no live code reads it.`
-						);
-					}
-				}
-				for (const [, tableQuoted, colQuoted] of trimmed.matchAll(
-					/ALTER\s+TABLE\s+([`"[]?\w+[`"\]]?)\s+DROP\s+(?:COLUMN\s+)?([`"[]?\w+[`"\]]?)/gi
-				)) {
-					if (!tableQuoted || !colQuoted) {
-						continue;
-					}
-					flag(
-						"contract",
-						`drops column ${name(tableQuoted)}.${name(colQuoted)}; dropping a column breaks older Workers during rolling deploy. Annotate with \`-- migration-guard: allow contract (<why>)\` once no live code selects it.`
-					);
-				}
-				for (const [, tableQuoted, colQuoted] of trimmed.matchAll(
-					/ALTER\s+TABLE\s+([`"[]?\w+[`"\]]?)\s+RENAME\s+COLUMN\s+([`"[]?\w+[`"\]]?)/gi
-				)) {
-					if (!tableQuoted || !colQuoted) {
-						continue;
-					}
-					flag(
-						"contract",
-						`renames column ${name(tableQuoted)}.${name(colQuoted)}; renaming breaks older Workers during rolling deploy. Expand with a new column instead, or annotate \`-- migration-guard: allow contract (<why>)\`.`
-					);
-				}
-				for (const [, tableQuoted] of trimmed.matchAll(
-					/ALTER\s+TABLE\s+([`"[]?\w+[`"\]]?)\s+RENAME\s+TO\s+([`"[]?\w+[`"\]]?)/gi
-				)) {
-					if (!tableQuoted) {
-						continue;
-					}
-					const sourceTable = name(tableQuoted);
-					if (!sourceTable.startsWith("__new_")) {
-						flag(
-							"contract",
-							`renames table ${sourceTable}; renaming breaks older Workers during rolling deploy. Annotate \`-- migration-guard: allow contract (<why>)\` if intentional.`
-						);
-					}
-				}
-				for (const [, tableQuoted, colQuoted, rest] of trimmed.matchAll(
-					/ALTER\s+TABLE\s+([`"[]?\w+[`"\]]?)\s+ADD\s+(?:COLUMN\s+)?([`"[]?\w+[`"\]]?)([^;]*)/gi
-				)) {
-					if (!tableQuoted || !colQuoted || rest === undefined) {
-						continue;
-					}
-					if (
-						/\bNOT\s+NULL\b/i.test(rest) &&
-						!/\bDEFAULT\b/i.test(rest)
-					) {
-						flag(
-							"contract",
-							`adds NOT NULL column ${name(tableQuoted)}.${name(colQuoted)} without a DEFAULT; this fails on populated tables and breaks older Workers inserting rows. Add a DEFAULT or nullable column, or annotate \`-- migration-guard: allow contract (<why>)\`.`
-						);
-					}
-				}
-				for (const [, , selected, quoted] of step.matchAll(
-					/INSERT\s+INTO\s+[`"]?__new_\w+[`"]?\s*\(([^)]*)\)\s*SELECT\s+([\s\S]+?)\s+FROM\s+([`"[]?\w+[`"\]]?)/gi
-				)) {
-					if (!selected || !quoted) {
-						continue;
-					}
-					const source = name(quoted);
-					const have = new Set(columns(db, source));
-					// Literals (NULL, 'text', numbers) and expressions aren't columns.
-					const missing = selected
-						.split(",")
-						.map((column) => column.trim())
-						.filter((column) =>
-							/^([`"[]\w+[`"\]]|[A-Za-z_]\w*)$/.test(column)
-						)
-						.filter((column) => column.toUpperCase() !== "NULL")
-						.map(name)
-						.filter((column) => !have.has(column));
-					if (missing.length) {
-						flag(
-							"copy-missing-column",
-							`copies ${missing.join(", ")} from ${source}, which doesn't have ${missing.length === 1 ? "it" : "them"} yet (drizzle-kit's rebuild): double-quoted, SQLite copies the name itself as text into every row. Copy only the old table's columns, or add the column in place.`
-						);
-					}
-				}
+				checkDropTables(db, trimmed, rebuiltTables, flag);
+				checkAlterStatements(trimmed, flag);
+				checkRebuildCopies(db, step, flag);
 				try {
 					db.exec(step);
 				} catch (error) {

@@ -26,7 +26,9 @@ export function EmailFailureBanner() {
 			jsonOrThrow(await apiClient.internal["email-delivery"].$get()),
 	});
 	const lastSend = delivery.data?.lastSend;
-	if (!lastSend || lastSend.outcome !== "failed") return null;
+	if (!lastSend || lastSend.outcome !== "failed") {
+		return null;
+	}
 	const label = TYPE_LABELS[lastSend.type];
 	const detail = [lastSend.message, lastSend.code && `(${lastSend.code})`]
 		.filter(Boolean)

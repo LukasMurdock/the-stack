@@ -22,7 +22,7 @@ const Route = createFileRoute("/ts_admin")({
 		const { error } = await authClient.admin.listUsers({
 			query: { limit: 1, offset: 0 },
 		});
-		if (error)
+		if (error) {
 			throw new ApiError({
 				status: error.status ?? 500,
 				message:
@@ -30,6 +30,7 @@ const Route = createFileRoute("/ts_admin")({
 						? "Administrator access is required."
 						: "Could not check administrator access.",
 			});
+		}
 		return identity;
 	},
 	// The admin area has its own header.

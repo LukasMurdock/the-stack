@@ -52,19 +52,25 @@ function RootComponent() {
 	const { queryClient } = Route.useRouteContext();
 	const previousUser = React.useRef<string | null | undefined>(undefined);
 	React.useLayoutEffect(() => {
-		if (sessionQuery.isPending) return;
+		if (sessionQuery.isPending) {
+			return;
+		}
 		const userId = sessionQuery.data?.user.id ?? null;
 		const previous = previousUser.current;
 		previousUser.current = userId;
-		if (previous === undefined || previous === userId) return;
+		if (previous === undefined || previous === userId) {
+			return;
+		}
 		// Dispose identity caches before paint, so a replacement form cannot become
 		// interactive just before cache clearing causes it to remount.
 		queryClient.clear();
-		void router
-			.invalidate()
-			.catch((error: unknown) =>
-				reportError(error, { source: "router" })
-			);
+		void (async () => {
+			try {
+				await router.invalidate();
+			} catch (error) {
+				reportError(error, { source: "router" });
+			}
+		})();
 	}, [
 		sessionQuery.isPending,
 		sessionQuery.data?.user.id,
@@ -106,7 +112,7 @@ function RootComponent() {
 												{}
 											);
 											await sessionQuery.refetch();
-											router.invalidate();
+											await router.invalidate();
 										} catch {
 											// ignore
 										}
@@ -131,11 +137,6 @@ function RootComponent() {
 									componentStack: errorInfo.componentStack,
 								},
 							});
-
-							if (import.meta.env.DEV) {
-								console.error(error);
-								console.error(errorInfo);
-							}
 						}}
 					>
 						<Outlet />
@@ -187,7 +188,7 @@ function RootNotFoundComponent() {
 					Page not found
 				</h1>
 				<p className="text-sm text-muted-foreground">
-					That route doesn't exist in this app.
+					That route doesn&apos;t exist in this app.
 				</p>
 			</div>
 			<div className="rounded-lg border bg-card p-4 text-sm">

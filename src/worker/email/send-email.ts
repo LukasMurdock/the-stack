@@ -3,10 +3,8 @@ import { z } from "zod";
 import { log } from "evlog";
 import { isLocalAppEnv } from "../../contracts/email-delivery";
 import { recordEmailLogOnlyEvent } from "../observability/evlog";
-import {
-	traceOperation,
-	type ObservabilityContext,
-} from "../observability/tracing";
+import { traceOperation } from "../observability/tracing";
+import type { ObservabilityContext } from "../observability/tracing";
 
 export type EmailTransport = "cloudflare" | "resend" | "log";
 export type EmailEnvironment = {
@@ -45,14 +43,16 @@ export function resolveEmailTransport(env: EmailEnvironment): EmailTransport {
 		transport !== "cloudflare" &&
 		transport !== "resend" &&
 		transport !== "log"
-	)
+	) {
 		throw configurationError(
 			"EMAIL_TRANSPORT must be cloudflare, resend, or log"
 		);
-	if (transport === "log" && !isLocalEmailEnvironment(env))
+	}
+	if (transport === "log" && !isLocalEmailEnvironment(env)) {
 		throw configurationError(
 			"Log-only email is limited to local/dev/test environments"
 		);
+	}
 	return transport;
 }
 
@@ -62,22 +62,19 @@ function sender(env: EmailEnvironment): EmailAddress {
 	const display = env.EMAIL_FROM.trim().match(/^([^<>]*)<([^<>]+)>$/);
 	const email = (display?.[2] ?? env.EMAIL_FROM).trim();
 	const name = env.EMAIL_FROM_NAME ?? display?.[1]?.trim() ?? "";
-	if (!z.email().safeParse(email).success || /[\r\n<>]/.test(name))
+	if (!z.email().safeParse(email).success || /[\r\n<>]/.test(name)) {
 		throw configurationError(
 			"EMAIL_FROM must contain one valid sender mailbox"
 		);
+	}
 	return { email, name };
 }
 
-export function emailErrorCode(error: unknown): string | undefined {
-	if (
-		error &&
-		typeof error === "object" &&
-		"code" in error &&
-		typeof error.code === "string"
-	)
-		return error.code;
-	return undefined;
+const codedErrorSchema = z.object({ code: z.string() });
+
+export function emailErrorCode(cause: unknown): string | undefined {
+	const parsed = codedErrorSchema.safeParse(cause);
+	return parsed.success ? parsed.data.code : undefined;
 }
 
 export async function sendEmail(args: {
@@ -120,10 +117,11 @@ export async function sendEmail(args: {
 				const from = sender(env);
 				let messageId: string;
 				if (transport === "cloudflare") {
-					if (!env.SEND_EMAIL)
+					if (!env.SEND_EMAIL) {
 						throw configurationError(
 							"Cloudflare email requires the SEND_EMAIL binding"
 						);
+					}
 					const result = await env.SEND_EMAIL.send({
 						from,
 						to,
@@ -133,10 +131,11 @@ export async function sendEmail(args: {
 					});
 					messageId = result.messageId;
 				} else {
-					if (!env.RESEND_API_KEY?.trim())
+					if (!env.RESEND_API_KEY?.trim()) {
 						throw configurationError(
 							"Resend email requires RESEND_API_KEY"
 						);
+					}
 					const result = await new Resend(
 						env.RESEND_API_KEY
 					).emails.send({
@@ -148,17 +147,19 @@ export async function sendEmail(args: {
 						html,
 						text,
 					});
-					if (result.error)
+					if (result.error) {
 						throw Object.assign(new Error(result.error.message), {
 							name: result.error.name,
 							code: result.error.name,
 						});
+					}
 					messageId = result.data?.id ?? "";
 				}
-				if (!messageId)
+				if (!messageId) {
 					throw configurationError(
 						"Email provider returned no message ID"
 					);
+				}
 				span?.setAttributes({ "email.message_id": messageId });
 				// Accepted does not mean delivered. Never log bodies or auth URLs.
 				log.info({

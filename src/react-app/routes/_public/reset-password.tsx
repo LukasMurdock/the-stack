@@ -7,8 +7,7 @@ const searchSchema = z.object({
 });
 
 export const Route = createFileRoute("/_public/reset-password")({
-	validateSearch: (search: Record<string, unknown>) =>
-		searchSchema.parse(search),
+	validateSearch: searchSchema,
 	component: ResetPasswordRoute,
 });
 function ResetPasswordRoute() {

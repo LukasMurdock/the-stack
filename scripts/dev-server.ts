@@ -4,7 +4,6 @@
 import { spawn } from "node:child_process";
 import { rmSync } from "node:fs";
 import {
-	type Command,
 	CommandError,
 	isEntryPoint,
 	parseBoundedInteger,
@@ -12,6 +11,7 @@ import {
 	runCli,
 	UsageError,
 } from "./lib/cli.ts";
+import type { Command } from "./lib/cli.ts";
 import {
 	describePortOwner,
 	devLockPath,
@@ -46,7 +46,7 @@ export type DevServerOptions =
 			readonly command: "start";
 			readonly port: number;
 			// Validated astro dev flags, forwarded unchanged.
-			readonly astroArgs: readonly string[];
+			readonly astroArgs: ReadonlyArray<string>;
 	  }
 	| { readonly command: "stop" }
 	| { readonly command: "wait"; readonly devWaitTimeoutMs: number };
@@ -61,15 +61,17 @@ function parsePort(value: string): number {
 
 // astro dev's `--host` takes an optional address, which parseArgs cannot
 // express; a bare `--host` is validated as `--host=` and forwarded as typed.
-function withExplicitHostValues(argv: readonly string[]): string[] {
+function withExplicitHostValues(argv: ReadonlyArray<string>): Array<string> {
 	return argv.map((arg, index) => {
-		if (arg !== "--host") return arg;
+		if (arg !== "--host") {
+			return arg;
+		}
 		const next = argv[index + 1];
 		return next === undefined || next.startsWith("-") ? "--host=" : arg;
 	});
 }
 
-function parseStart(argv: readonly string[]): Command<DevServerOptions> {
+function parseStart(argv: ReadonlyArray<string>): Command<DevServerOptions> {
 	const { values, positionals } = parseCommandLine(
 		withExplicitHostValues(argv),
 		{
@@ -83,9 +85,12 @@ function parseStart(argv: readonly string[]): Command<DevServerOptions> {
 			help: { type: "boolean", short: "h" },
 		}
 	);
-	if (values.help === true) return { kind: "help" };
-	if (positionals.length > 0)
+	if (values.help === true) {
+		return { kind: "help" };
+	}
+	if (positionals.length > 0) {
 		throw new UsageError(`Unexpected argument: ${positionals.join(" ")}.`);
+	}
 	const port =
 		values.port === undefined ? DEV_PORT_DEFAULT : parsePort(values.port);
 	return {
@@ -94,14 +99,17 @@ function parseStart(argv: readonly string[]): Command<DevServerOptions> {
 	};
 }
 
-function parseWait(argv: readonly string[]): Command<DevServerOptions> {
+function parseWait(argv: ReadonlyArray<string>): Command<DevServerOptions> {
 	const { values, positionals } = parseCommandLine(argv, {
 		timeout: { type: "string" },
 		help: { type: "boolean", short: "h" },
 	});
-	if (values.help === true) return { kind: "help" };
-	if (positionals.length > 0)
+	if (values.help === true) {
+		return { kind: "help" };
+	}
+	if (positionals.length > 0) {
 		throw new UsageError(`Unexpected argument: ${positionals.join(" ")}.`);
+	}
 	const timeoutSeconds =
 		values.timeout === undefined
 			? DEV_WAIT_TIMEOUT_SECONDS_DEFAULT
@@ -112,12 +120,12 @@ function parseWait(argv: readonly string[]): Command<DevServerOptions> {
 				});
 	return {
 		kind: "run",
-		options: { command: "wait", devWaitTimeoutMs: timeoutSeconds * 1_000 },
+		options: { command: "wait", devWaitTimeoutMs: timeoutSeconds * 1000 },
 	};
 }
 
 export function parseDevServerOptions(
-	argv: readonly string[]
+	argv: ReadonlyArray<string>
 ): Command<DevServerOptions> {
 	const [command = "start", ...rest] = argv;
 	switch (command) {
@@ -129,11 +137,14 @@ export function parseDevServerOptions(
 			const { values, positionals } = parseCommandLine(rest, {
 				help: { type: "boolean", short: "h" },
 			});
-			if (values.help === true) return { kind: "help" };
-			if (positionals.length > 0)
+			if (values.help === true) {
+				return { kind: "help" };
+			}
+			if (positionals.length > 0) {
 				throw new UsageError(
 					`Unexpected argument: ${positionals.join(" ")}.`
 				);
+			}
 			return { kind: "run", options: { command: "stop" } };
 		}
 		case "-h":
@@ -150,13 +161,14 @@ export function parseDevServerOptions(
 // process on the port, would otherwise hang or silently move to another port.
 async function start(
 	port: number,
-	astroArgs: readonly string[]
+	astroArgs: ReadonlyArray<string>
 ): Promise<void> {
 	const existing = readDevServer();
-	if (existing?.alive === true)
+	if (existing?.alive === true) {
 		throw new CommandError(
 			`Dev server already running at ${existing.url} (pid ${existing.pid}).\nStop it with \`pnpm dev:stop\`, or wait for it with \`pnpm dev:wait\`.`
 		);
+	}
 	if (existing !== null) {
 		rmSync(devLockPath(), { force: true });
 		process.stdout.write(
@@ -172,8 +184,9 @@ async function start(
 	const astro = spawn("pnpm", ["exec", "astro", "dev", ...astroArgs], {
 		stdio: "inherit",
 	});
-	for (const name of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
+	for (const name of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
 		process.on(name, () => astro.kill(name));
+	}
 	astro.on("exit", (code, signal) =>
 		process.exit(code ?? (signal === null ? 1 : 128))
 	);
@@ -205,8 +218,9 @@ function configuredOrigin(appUrl: string | undefined): string {
 		appUrl === undefined || appUrl === ""
 			? `http://localhost:${DEV_PORT_DEFAULT}`
 			: appUrl;
-	if (!URL.canParse(url))
+	if (!URL.canParse(url)) {
 		throw new CommandError(`APP_URL is not a URL: ${url}`);
+	}
 	return new URL(url).origin;
 }
 
@@ -221,7 +235,9 @@ async function wait(devWaitTimeoutMs: number): Promise<void> {
 	const result = await waitForHealth(
 		() => {
 			const server = readDevServer();
-			if (server?.alive === true) seenPid = server.pid;
+			if (server?.alive === true) {
+				seenPid = server.pid;
+			}
 			origin = server?.alive === true ? server.url : fallbackOrigin;
 			return `${origin}/api/health`;
 		},
@@ -230,11 +246,12 @@ async function wait(devWaitTimeoutMs: number): Promise<void> {
 			exited: () => seenPid !== undefined && !isAlive(seenPid),
 		}
 	);
-	const seconds = ((Date.now() - startedMs) / 1_000).toFixed(1);
-	if (!result.ok)
+	const seconds = ((Date.now() - startedMs) / 1000).toFixed(1);
+	if (!result.ok) {
 		throw new CommandError(
 			`Dev server at ${origin} was not healthy after ${seconds}s (${result.error}). Check \`pnpm exec astro dev logs\` or the dev terminal.`
 		);
+	}
 	process.stdout.write(`Dev server healthy at ${origin} (${seconds}s).\n`);
 }
 
@@ -249,9 +266,10 @@ export function runDevServer(options: DevServerOptions): Promise<void> {
 	}
 }
 
-if (isEntryPoint(import.meta.url))
+if (isEntryPoint(import.meta.url)) {
 	await runCli({
 		usage: DEV_SERVER_USAGE,
 		parse: () => parseDevServerOptions(process.argv.slice(2)),
 		run: runDevServer,
 	});
+}

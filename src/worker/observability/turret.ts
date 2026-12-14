@@ -1,9 +1,13 @@
+import { z } from "zod";
 import { persistError } from "../turret/errors";
 import type { TurretCorrelation } from "../../contracts/turret-correlation";
 import { readTelemetryExpiry } from "../turret/retention";
 import { getRequestLocation } from "../../lib/cloudflareRequest";
 import { makeTurretDb } from "../../bindings/d1/turret/db";
-import * as turretSchema from "../../bindings/d1/turret/schema";
+import {
+	turretRequestBreadcrumbs,
+	turretRequestSpans,
+} from "../../bindings/d1/turret/schema";
 import type { Bindings } from "../index";
 import type { D1Span } from "./d1Proxy";
 import type { RouteLabel } from "./route-label";
@@ -15,7 +19,10 @@ export async function recordWorkerError(args: {
 	env: Bindings & {
 		TURRET_DB?: D1Database;
 		TURRET_ANALYTICS?: {
-			writeDataPoint(input: { blobs: string[]; doubles: number[] }): void;
+			writeDataPoint(input: {
+				blobs: Array<string>;
+				doubles: Array<number>;
+			}): void;
 		};
 	};
 	request: Request;
@@ -27,7 +34,9 @@ export async function recordWorkerError(args: {
 	error?: unknown;
 }): Promise<void> {
 	const dbBinding = args.env.TURRET_DB;
-	if (!dbBinding) return;
+	if (!dbBinding) {
+		return;
+	}
 
 	const { sessionId, ts } = args.correlation;
 	const rayId = args.request.headers.get("cf-ray") ?? undefined;
@@ -40,8 +49,11 @@ export async function recordWorkerError(args: {
 	} else if (args.error instanceof Error) {
 		message = args.error.message;
 		stack = args.error.stack ?? null;
-	} else if (typeof args.error === "string") {
-		message = args.error;
+	} else {
+		const stringError = z.string().safeParse(args.error);
+		if (stringError.success) {
+			message = stringError.data;
+		}
 	}
 
 	try {
@@ -97,13 +109,14 @@ export async function recordWorkerError(args: {
 			blobs: ["worker_error", args.kind, String(args.status ?? "")],
 			doubles: [1],
 		});
-	} catch (err) {
+	} catch (error) {
+		// oxlint-disable-next-line no-console -- telemetry fallback observed by Cloudflare logs and tests
 		console.error(
 			{
 				action: "turret.error_capture_failed",
 				requestId: args.requestId,
 			},
-			err
+			error
 		);
 	}
 }
@@ -126,7 +139,7 @@ export type BreadcrumbObservation = {
 	d1ErrorsCount: number;
 	errorKind: "exception" | "http_5xx" | null;
 	errorMessage: string | null;
-	d1Spans: D1Span[];
+	d1Spans: Array<D1Span>;
 };
 
 export async function recordBreadcrumb(
@@ -153,14 +166,16 @@ export async function recordBreadcrumb(
 		d1Spans,
 	} = args;
 	const turretDbBinding = env.TURRET_DB;
-	if (!turretDbBinding) return;
+	if (!turretDbBinding) {
+		return;
+	}
 	const now = Date.now();
 	try {
 		const turretDb = makeTurretDb(turretDbBinding);
 		const expiresAt = await readTelemetryExpiry(turretDb, sessionId, now);
 		const breadcrumbId = crypto.randomUUID();
 
-		await turretDb.insert(turretSchema.turretRequestBreadcrumbs).values({
+		await turretDb.insert(turretRequestBreadcrumbs).values({
 			id: breadcrumbId,
 			requestId,
 			sessionId: sessionId ?? null,
@@ -197,6 +212,7 @@ export async function recordBreadcrumb(
 				kind: s.kind,
 				db: s.db,
 				durationMs: s.durationMs,
+				// oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- Drizzle turretRequestSpans schema column
 				sqlShape: s.sqlShape,
 				rowsRead: s.rowsRead ?? null,
 				rowsWritten: s.rowsWritten ?? null,
@@ -208,21 +224,25 @@ export async function recordBreadcrumb(
 				createdAt: new Date(now),
 			}));
 			const [firstRow] = rows;
-			if (firstRow === undefined)
+			if (firstRow === undefined) {
 				throw new Error("Invariant violated: d1Spans is not empty.");
+			}
 			const parametersPerSpan = turretDb
-				.insert(turretSchema.turretRequestSpans)
+				.insert(turretRequestSpans)
 				.values(firstRow)
 				.toSQL().params.length;
 			const batchSize = Math.floor(100 / parametersPerSpan);
-			if (batchSize < 1)
+			if (batchSize < 1) {
 				throw new Error("A replay span exceeds D1's parameter limit.");
-			for (let offset = 0; offset < rows.length; offset += batchSize)
+			}
+			for (let offset = 0; offset < rows.length; offset += batchSize) {
 				await turretDb
-					.insert(turretSchema.turretRequestSpans)
+					.insert(turretRequestSpans)
 					.values(rows.slice(offset, offset + batchSize));
+			}
 		}
 	} catch (error) {
+		// oxlint-disable-next-line no-console -- telemetry fallback observed by Cloudflare logs and tests
 		console.error({ action: "turret.breadcrumb_failed", requestId }, error);
 	}
 }

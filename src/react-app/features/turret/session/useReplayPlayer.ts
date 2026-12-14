@@ -1,20 +1,18 @@
-import { isRecord } from "@/lib/isRecord";
+import { z } from "zod";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { eventWithTime } from "@rrweb/types";
 
 import { turretReplaySessionChunksQueryOptions } from "../queries";
 import { loadReplayEvents } from "./replayLoader";
-import {
-	jumpReplayToTimestamp,
-	type RrwebPlayerInstance,
-} from "./replayPlayer";
+import { jumpReplayToTimestamp } from "./replayPlayer";
+import type { RrwebPlayerInstance } from "./replayPlayer";
 
 export type ReplayConsoleItem = {
 	timestamp: number;
 	level: string;
-	payload: unknown[];
-	trace: string[];
+	payload: Array<unknown>;
+	trace: Array<string>;
 };
 
 type ReplayStatus =
@@ -23,54 +21,54 @@ type ReplayStatus =
 	| {
 			state: "ready";
 			sessionId: string;
-			seqs: number[];
-			events: eventWithTime[];
+			seqs: Array<number>;
+			events: Array<eventWithTime>;
 	  }
 	| { state: "error"; message: string };
 
-const noSeqs: number[] = [];
+const noSeqs: Array<number> = [];
+
+const consolePluginEventSchema = z.object({
+	timestamp: z.number().finite(),
+	data: z.object({
+		plugin: z.literal("rrweb/console@1"),
+		payload: z.object({
+			level: z.unknown().optional(),
+			payload: z.array(z.unknown()).optional(),
+			trace: z.array(z.unknown()).optional(),
+		}),
+	}),
+});
 
 export function extractConsoleItems(
-	events: eventWithTime[]
-): ReplayConsoleItem[] {
-	const items: ReplayConsoleItem[] = [];
+	events: Array<eventWithTime>
+): Array<ReplayConsoleItem> {
+	const items: Array<ReplayConsoleItem> = [];
 	for (const ev of events) {
 		// Inspect plugin payloads structurally without loading rrweb at runtime.
-		const data: unknown = "data" in ev ? ev.data : undefined;
-		if (
-			!data ||
-			typeof data !== "object" ||
-			!("plugin" in data) ||
-			data.plugin !== "rrweb/console@1" ||
-			!("payload" in data)
-		)
+		const parsedEvent = consolePluginEventSchema.safeParse(ev);
+		if (!parsedEvent.success) {
 			continue;
-		const logData: unknown = data.payload;
-		if (!isRecord(logData)) continue;
-
-		const ts = typeof ev.timestamp === "number" ? ev.timestamp : NaN;
-		if (!Number.isFinite(ts)) continue;
-
-		const payload = Array.isArray(logData.payload)
-			? logData.payload.map((s: unknown) => {
-					if (typeof s === "string") {
-						try {
-							return JSON.parse(s);
-						} catch {
-							return s;
-						}
-					}
-					return s;
-				})
-			: [];
+		}
+		const logData = parsedEvent.data.data.payload;
+		const payload = (logData.payload ?? []).map((entry) => {
+			const parsedString = z.string().safeParse(entry);
+			if (parsedString.success) {
+				try {
+					const parsedJson: unknown = JSON.parse(parsedString.data);
+					return parsedJson;
+				} catch {
+					return parsedString.data;
+				}
+			}
+			return entry;
+		});
 
 		items.push({
-			timestamp: ts,
+			timestamp: parsedEvent.data.timestamp,
 			level: String(logData.level ?? "log"),
 			payload,
-			trace: Array.isArray(logData.trace)
-				? logData.trace.map(String)
-				: [],
+			trace: (logData.trace ?? []).map(String),
 		});
 	}
 
@@ -78,10 +76,13 @@ export function extractConsoleItems(
 	return items;
 }
 
-export function formatConsolePayload(payload: unknown[]): string {
+export function formatConsolePayload(payload: Array<unknown>): string {
 	return payload
 		.map((p) => {
-			if (typeof p === "string") return p;
+			const parsedString = z.string().safeParse(p);
+			if (parsedString.success) {
+				return parsedString.data;
+			}
 			try {
 				return JSON.stringify(p);
 			} catch {
@@ -107,7 +108,9 @@ export function useReplayPlayer(
 
 	const sortedSeqs = useMemo(() => {
 		const chunks = chunksQuery.data?.chunks;
-		if (!sessionId || !chunks) return noSeqs;
+		if (!sessionId || !chunks) {
+			return noSeqs;
+		}
 		return chunks
 			.map((c) => c.seq)
 			.filter((s) => Number.isFinite(s))
@@ -133,7 +136,9 @@ export function useReplayPlayer(
 	useEffect(() => {
 		const controller = new AbortController();
 		const currentHost = playerHostRef.current;
-		if (!currentHost || !sessionId) return;
+		if (!currentHost || !sessionId) {
+			return;
+		}
 		const host = currentHost;
 		const replaySessionId = sessionId;
 		let active = true;
@@ -142,12 +147,13 @@ export function useReplayPlayer(
 		function clearPlayer() {
 			const previous = player;
 			player = null;
-			if (playerRef.current === previous) playerRef.current = null;
+			if (playerRef.current === previous) {
+				playerRef.current = null;
+			}
 			try {
 				previous?.$destroy?.();
-			} catch (error) {
-				if (import.meta.env.DEV)
-					console.warn("Replay player cleanup failed", error);
+			} catch {
+				// Player teardown failure must not prevent DOM host cleanup.
 			} finally {
 				host.replaceChildren();
 			}
@@ -166,17 +172,22 @@ export function useReplayPlayer(
 			});
 			await import("rrweb-player/dist/style.css");
 			const { default: ReplayPlayer } = await import("rrweb-player");
-			if (!active || controller.signal.aborted) return;
+			if (!active || controller.signal.aborted) {
+				return;
+			}
 			const events = await loadReplayEvents({
 				sessionId: replaySessionId,
 				seqs: sortedSeqs,
 				signal: controller.signal,
 				onProgress: (loaded, total) => {
-					if (active && !controller.signal.aborted)
+					if (active && !controller.signal.aborted) {
 						setStatus({ state: "loading", loaded, total });
+					}
 				},
 			});
-			if (!active || controller.signal.aborted) return;
+			if (!active || controller.signal.aborted) {
+				return;
+			}
 			player = new ReplayPlayer({
 				target: host,
 				props: { events, autoPlay: false, showController: true },
@@ -190,17 +201,23 @@ export function useReplayPlayer(
 			});
 		}
 
-		void loadAndMount().catch((error: unknown) => {
-			if (!active || controller.signal.aborted) return;
-			clearPlayer();
-			setStatus({
-				state: "error",
-				message:
-					error instanceof Error
-						? error.message
-						: "Failed to load replay",
-			});
-		});
+		void (async () => {
+			try {
+				await loadAndMount();
+			} catch (error) {
+				if (!active || controller.signal.aborted) {
+					return;
+				}
+				clearPlayer();
+				setStatus({
+					state: "error",
+					message:
+						error instanceof Error
+							? error.message
+							: "Failed to load replay",
+				});
+			}
+		})();
 		return () => {
 			active = false;
 			controller.abort();
@@ -211,7 +228,9 @@ export function useReplayPlayer(
 	const startAt = options?.startAt;
 	const positionedFor = useRef<string | null>(null);
 	useEffect(() => {
-		if (!ready || !startAt || positionedFor.current === startAt.key) return;
+		if (!ready || !startAt || positionedFor.current === startAt.key) {
+			return;
+		}
 		positionedFor.current = startAt.key;
 		jumpReplayToTimestamp(playerRef.current, startAt.ts);
 	}, [ready, startAt]);

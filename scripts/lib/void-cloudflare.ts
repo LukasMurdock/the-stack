@@ -21,10 +21,10 @@ import { z } from "zod";
 // Upgrading Void means comparing the internals below between versions (see
 // AGENTS.md), running `pnpm test:tooling` and `pnpm check:deploy`, then adding
 // the version here.
-export const VALIDATED_VOID_VERSIONS: readonly string[] = ["1.2.1"];
+export const VALIDATED_VOID_VERSIONS: ReadonlyArray<string> = ["1.2.1"];
 
 // Void 1.2.1 ships 213 chunks; its longest export statement is 2,023 bytes.
-export const CHUNK_COUNT_MAX = 2_000;
+export const CHUNK_COUNT_MAX = 2000;
 export const EXPORT_TAIL_BYTES = 16_384;
 export const EXPORT_SPECIFIERS_MAX = 512;
 
@@ -52,43 +52,55 @@ export type ResolvedExport = {
 export function parseChunkExports(chunk: ChunkSource): ChunkExports {
 	const exports = new Map<string, string>();
 	const line = chunk.lastLine.trim();
-	if (!EXPORT_KEYWORD.test(line)) return exports;
-	if (REEXPORT.test(line) || line === "export {};") return exports;
+	if (!EXPORT_KEYWORD.test(line)) {
+		return exports;
+	}
+	if (REEXPORT.test(line) || line === "export {};") {
+		return exports;
+	}
 	const match = DEFINITION.exec(line);
 	const list = match?.[1];
-	if (list === undefined)
+	if (list === undefined) {
 		throw new Error(
 			`${chunk.fileName}: unrecognized export statement: ${line.slice(0, 120)}`
 		);
+	}
 	const specifiers = list.split(", ");
-	if (specifiers.length > EXPORT_SPECIFIERS_MAX)
+	if (specifiers.length > EXPORT_SPECIFIERS_MAX) {
 		throw new Error(
 			`${chunk.fileName}: ${specifiers.length} exports exceed EXPORT_SPECIFIERS_MAX (${EXPORT_SPECIFIERS_MAX}).`
 		);
+	}
 	for (const specifier of specifiers) {
 		const parts = SPECIFIER.exec(specifier);
 		const local = parts?.[1];
-		if (local === undefined)
+		if (local === undefined) {
 			throw new Error(
 				`${chunk.fileName}: malformed export specifier "${specifier}".`
 			);
+		}
 		// Exporting one binding under two keys is legal; either key works.
-		if (!exports.has(local)) exports.set(local, parts?.[2] ?? local);
+		if (!exports.has(local)) {
+			exports.set(local, parts?.[2] ?? local);
+		}
 	}
 	return exports;
 }
 
-export type ExportIndex = ReadonlyMap<string, readonly ResolvedExport[]>;
+export type ExportIndex = ReadonlyMap<string, ReadonlyArray<ResolvedExport>>;
 
 // Every declared name across the chunks, with each chunk that declares it.
-export function indexChunkExports(chunks: readonly ChunkSource[]): ExportIndex {
-	const index = new Map<string, ResolvedExport[]>();
-	for (const chunk of chunks)
+export function indexChunkExports(
+	chunks: ReadonlyArray<ChunkSource>
+): ExportIndex {
+	const index = new Map<string, Array<ResolvedExport>>();
+	for (const chunk of chunks) {
 		for (const [name, exportKey] of parseChunkExports(chunk)) {
 			const found = index.get(name) ?? [];
 			found.push({ fileName: chunk.fileName, exportKey });
 			index.set(name, found);
 		}
+	}
 	return index;
 }
 
@@ -100,11 +112,14 @@ export function resolveExport(
 ): ResolvedExport {
 	const matches = index.get(name) ?? [];
 	const [match] = matches;
-	if (match === undefined) throw new Error(`No Void chunk exports ${name}.`);
-	if (matches.length > 1)
+	if (match === undefined) {
+		throw new Error(`No Void chunk exports ${name}.`);
+	}
+	if (matches.length > 1) {
 		throw new Error(
 			`Several Void chunks export ${name}: ${matches.map((found) => found.fileName).join(", ")}.`
 		);
+	}
 	return match;
 }
 
@@ -118,10 +133,11 @@ function readLastLine(path: string): string {
 		readSync(fd, buffer, 0, tailBytes, sizeBytes - tailBytes);
 		const text = buffer.toString("utf8").trimEnd();
 		const start = text.lastIndexOf("\n");
-		if (start === -1 && tailBytes < sizeBytes)
+		if (start === -1 && tailBytes < sizeBytes) {
 			throw new Error(
 				`${path}: final line exceeds EXPORT_TAIL_BYTES (${EXPORT_TAIL_BYTES}).`
 			);
+		}
 		return text.slice(start + 1);
 	} finally {
 		closeSync(fd);
@@ -130,14 +146,15 @@ function readLastLine(path: string): string {
 
 // Every top-level dist/*.mjs chunk; entry directories (cli/, runtime/) do not
 // hold the deploy internals.
-export function readChunks(distUrl: URL): ChunkSource[] {
+export function readChunks(distUrl: URL): Array<ChunkSource> {
 	const fileNames = readdirSync(distUrl)
 		.filter((fileName) => fileName.endsWith(".mjs"))
 		.sort();
-	if (fileNames.length > CHUNK_COUNT_MAX)
+	if (fileNames.length > CHUNK_COUNT_MAX) {
 		throw new Error(
 			`${fileNames.length} Void chunks exceed CHUNK_COUNT_MAX (${CHUNK_COUNT_MAX}).`
 		);
+	}
 	return fileNames.map((fileName) => ({
 		fileName,
 		lastLine: readLastLine(fileURLToPath(new URL(fileName, distUrl))),
@@ -145,6 +162,18 @@ export function readChunks(distUrl: URL): ChunkSource[] {
 }
 
 const packageJsonSchema = z.object({ version: z.string() });
+const moduleNamespaceSchema = z.record(z.string(), z.unknown());
+type ModuleNamespace = z.infer<typeof moduleNamespaceSchema>;
+
+const voidObjectSchema = z.looseObject({});
+export type VoidConfigObject = z.infer<typeof voidObjectSchema>;
+
+const voidProvisioningOptionsSchema = z.looseObject({
+	accountId: z.string().optional(),
+});
+export type VoidProvisioningOptions = z.input<
+	typeof voidProvisioningOptionsSchema
+>;
 
 export type VoidProvisioningPlan = {
 	readonly d1?: {
@@ -152,11 +181,11 @@ export type VoidProvisioningPlan = {
 		readonly name: string;
 		readonly migrationsDir: string;
 	};
-	readonly kvNamespaces: readonly {
+	readonly kvNamespaces: ReadonlyArray<{
 		readonly binding: string;
 		readonly title: string;
-	}[];
-	readonly queues: readonly string[];
+	}>;
+	readonly queues: ReadonlyArray<string>;
 	readonly r2?: { readonly binding: string; readonly bucketName: string };
 };
 
@@ -168,9 +197,9 @@ export type VoidProvisioning = {
 		root: string,
 		configPath: string,
 		plan: VoidProvisioningPlan,
-		options: Readonly<Record<string, unknown>>
+		options: VoidProvisioningOptions
 	) => Promise<{
-		readonly resources: readonly { readonly action: string }[];
+		readonly resources: ReadonlyArray<{ readonly action: string }>;
 	}>;
 	// Writes .void-wrangler.jsonc from void.config.ts merged with
 	// void.lock.json and returns its path.
@@ -179,14 +208,22 @@ export type VoidProvisioning = {
 	readonly persistCloudflareConfig: (root: string) => void;
 };
 
+const anyFunctionSchema = z.function();
+
+function validatedFunctionSchema<T>() {
+	return z.custom<T>(
+		(candidate) => anyFunctionSchema.safeParse(candidate).success
+	);
+}
+
 async function importValue(
 	distUrl: URL,
 	index: ExportIndex,
 	name: string
 ): Promise<{ readonly value: unknown; readonly source: string }> {
 	const { fileName, exportKey } = resolveExport(index, name);
-	const namespace: Record<string, unknown> = await import(
-		new URL(fileName, distUrl).href
+	const namespace = moduleNamespaceSchema.parse(
+		await import(new URL(fileName, distUrl).href)
 	);
 	return {
 		value: namespace[exportKey],
@@ -194,47 +231,36 @@ async function importValue(
 	};
 }
 
-async function importInternal(
+async function importInternal<T>(
 	distUrl: URL,
 	index: ExportIndex,
 	name: string
-): Promise<unknown> {
+): Promise<T> {
 	const { value, source } = await importValue(distUrl, index, name);
-	if (typeof value !== "function")
+	const parsed = validatedFunctionSchema<T>().safeParse(value);
+	if (!parsed.success) {
 		throw new Error(`${source}, but it is not a function.`);
-	return value;
+	}
+	return parsed.data;
 }
 
 async function loadInternals(
 	distUrl: URL
 ): Promise<Omit<VoidProvisioning, "version">> {
 	const index = indexChunkExports(readChunks(distUrl));
-	const provision = await importInternal(
-		distUrl,
-		index,
-		"provisionCloudflareResources"
-	);
-	const materialize = await importInternal(
-		distUrl,
-		index,
-		"materializeCloudflareConfig"
-	);
-	const persist = await importInternal(
-		distUrl,
-		index,
-		"persistCloudflareConfig"
-	);
+	const provisionCloudflareResources = await importInternal<
+		VoidProvisioning["provisionCloudflareResources"]
+	>(distUrl, index, "provisionCloudflareResources");
+	const materializeCloudflareConfig = await importInternal<
+		VoidProvisioning["materializeCloudflareConfig"]
+	>(distUrl, index, "materializeCloudflareConfig");
+	const persistCloudflareConfig = await importInternal<
+		VoidProvisioning["persistCloudflareConfig"]
+	>(distUrl, index, "persistCloudflareConfig");
 	return {
-		// SAFETY: a function, checked by importInternal; its signature was
-		// compared for every version in VALIDATED_VOID_VERSIONS.
-		provisionCloudflareResources:
-			provision as VoidProvisioning["provisionCloudflareResources"],
-		// SAFETY: as above.
-		materializeCloudflareConfig:
-			materialize as VoidProvisioning["materializeCloudflareConfig"],
-		// SAFETY: as above.
-		persistCloudflareConfig:
-			persist as VoidProvisioning["persistCloudflareConfig"],
+		provisionCloudflareResources,
+		materializeCloudflareConfig,
+		persistCloudflareConfig,
 	};
 }
 
@@ -243,10 +269,11 @@ function readValidatedVersion(entryUrl: string): string {
 	const { version } = packageJsonSchema.parse(
 		JSON.parse(readFileSync(new URL("../package.json", entryUrl), "utf8"))
 	);
-	if (!VALIDATED_VOID_VERSIONS.includes(version))
+	if (!VALIDATED_VOID_VERSIONS.includes(version)) {
 		throw new Error(
 			`Void ${version} has not been validated with scripts/lib/void-cloudflare.ts (validated: ${VALIDATED_VOID_VERSIONS.join(", ")}). Compare the internals it loads by name with the validated version, run pnpm test:tooling and pnpm check:deploy, then add ${version} to VALIDATED_VOID_VERSIONS.`
 		);
+	}
 	return version;
 }
 
@@ -305,55 +332,99 @@ export const VOID_DEPLOY_PACKAGES = {
 
 type Loaded = ReadonlyMap<string, unknown>;
 
-// Values are parsed by the caller: these types only say how to call each
-// internal, as its validated version takes it, and return unknown.
+export type AnalyzeApplicationOptions = {
+	readonly config: VoidConfigObject;
+	readonly environment: "prod";
+};
+
+export type NativeVersionMetadataOptions = {
+	readonly nativeBuild: true;
+	readonly preserveBindings: false;
+};
+
+export type DeployWrapperIsr = {
+	readonly revalidate: VoidConfigObject;
+	readonly queryAllowlist?: unknown;
+};
+
+export type DeployWrapperFeatures = {
+	readonly crons: ReadonlyArray<{ readonly crons: ReadonlyArray<string> }>;
+	readonly queues: ReadonlyArray<unknown>;
+	readonly hasMigrations: boolean;
+	readonly migrationDialect: string;
+	readonly readiness: boolean;
+	readonly versionMetadataBinding: string | undefined;
+	readonly isr?: DeployWrapperIsr;
+};
+
+export type PrepareFrameworkBuildOptions = {
+	readonly projectRoot: string;
+	readonly configPath: string;
+	readonly accountId: string | undefined;
+};
+
+export type CloudflareDeployConfigOptions = {
+	readonly configPath: string;
+	readonly deployPointerPath: string;
+	readonly name: string;
+	readonly accountId: string | undefined;
+	readonly main: string;
+	readonly assetsDirectory: string;
+	readonly compatibilityDate: string;
+	readonly compatibilityFlags?: ReadonlyArray<string> | undefined;
+	readonly crons: ReadonlyArray<string>;
+	readonly requiredSecrets?: ReadonlyArray<string> | undefined;
+	readonly versionMetadataBinding?: string | undefined;
+};
+
+// Callers validate each returned object with Zod schemas; these types model
+// the Void 1.2.1 call boundary without exposing raw `unknown` or open `any`.
 export type VoidDeployInternals = {
 	readonly version: string;
-	readonly readConfig: (root: string) => unknown;
-	readonly detectFramework: (root: string) => unknown;
-	readonly frameworkPresets: unknown;
+	readonly readConfig: (root: string) => VoidConfigObject;
+	readonly detectFramework: (
+		root: string
+	) => VoidConfigObject | null | undefined;
+	readonly frameworkPresets: VoidConfigObject;
 	readonly analyzeApplicationSync: (
 		root: string,
-		options: { readonly config: unknown; readonly environment: "prod" }
-	) => unknown;
-	readonly collectRevalidate: (config: unknown, routes: null) => unknown;
-	readonly hasRevalidate: (revalidate: unknown) => unknown;
+		options: AnalyzeApplicationOptions
+	) => VoidConfigObject;
+	readonly collectRevalidate: (
+		config: VoidConfigObject,
+		routes: null
+	) => VoidConfigObject;
+	readonly hasRevalidate: (revalidate: VoidConfigObject) => boolean;
 	readonly selectNativeVersionMetadataBinding: (
-		rootConfig: unknown,
-		options: {
-			readonly nativeBuild: true;
-			readonly preserveBindings: false;
-		}
-	) => unknown;
+		rootConfig: VoidConfigObject,
+		options: NativeVersionMetadataOptions
+	) => string | undefined;
 	readonly generateDeployWrapperIfNeeded: (
 		root: string,
 		workerDir: string,
 		workerMain: string,
-		features: Readonly<Record<string, unknown>>
-	) => Promise<unknown>;
-	readonly prepareCfFrameworkBuildOutput: (options: {
-		readonly projectRoot: string;
-		readonly configPath: string;
-		readonly accountId: string | undefined;
-	}) => Promise<unknown>;
+		features: DeployWrapperFeatures
+	) => Promise<void>;
+	readonly prepareCfFrameworkBuildOutput: (
+		options: PrepareFrameworkBuildOptions
+	) => Promise<VoidConfigObject | null>;
 	// Deletes every Cloudflare credential from env, in place.
-	readonly scrubWranglerAuthCredentials: (env: NodeJS.ProcessEnv) => unknown;
+	readonly scrubWranglerAuthCredentials: (env: NodeJS.ProcessEnv) => void;
 	readonly materializeCloudflareConfig: (root: string) => string;
-	readonly parseRootWranglerConfig: (configPath: string) => unknown;
+	readonly parseRootWranglerConfig: (configPath: string) => VoidConfigObject;
 	readonly writeCloudflareFrameworkDeployConfig: (
-		options: Readonly<Record<string, unknown>>
-	) => unknown;
-	readonly readBuildOutput: (directory: string) => Promise<unknown>;
+		options: CloudflareDeployConfigOptions
+	) => void;
+	readonly readBuildOutput: (directory: string) => Promise<VoidConfigObject>;
 	readonly getWorkerBundleDir: (directory: string) => string;
 };
 
 function loaded<T>(values: Loaded, name: string): T {
-	const value = values.get(name);
-	if (typeof value !== "function")
+	const parsed = validatedFunctionSchema<T>().safeParse(values.get(name));
+	if (!parsed.success) {
 		throw new Error(`${name} was not loaded as a function.`);
-	// SAFETY: a function, checked above and when imported; T is how the
-	// version in VALIDATED_VOID_VERSIONS takes it, compared by hand.
-	return value as T;
+	}
+	return parsed.data;
 }
 
 function deployInternals(
@@ -404,10 +475,11 @@ const packageEntrySchema = z.object({
 async function importVoidDependency(
 	entryUrl: string,
 	name: string
-): Promise<Record<string, unknown>> {
+): Promise<ModuleNamespace> {
 	const packageJsonPath = findPackageJSON(name, entryUrl);
-	if (packageJsonPath === undefined)
+	if (packageJsonPath === undefined) {
 		throw new Error(`Void's dependency ${name} is not installed.`);
+	}
 	const { exports } = packageEntrySchema.parse(
 		JSON.parse(readFileSync(packageJsonPath, "utf8"))
 	);
@@ -415,7 +487,7 @@ async function importVoidDependency(
 		exports["."].import,
 		pathToFileURL(packageJsonPath)
 	);
-	return import(moduleUrl.href);
+	return moduleNamespaceSchema.parse(await import(moduleUrl.href));
 }
 
 async function loadDeployInternals(
@@ -426,23 +498,30 @@ async function loadDeployInternals(
 	const values = new Map<string, unknown>();
 	for (const name of VOID_DEPLOY_INTERNALS) {
 		const { value, source } = await importValue(distUrl, index, name);
-		if (name !== "FRAMEWORK_PRESETS" && typeof value !== "function")
+		if (
+			name !== "FRAMEWORK_PRESETS" &&
+			!anyFunctionSchema.safeParse(value).success
+		) {
 			throw new Error(`${source}, but it is not a function.`);
+		}
 		values.set(name, value);
 	}
 	for (const [packageName, names] of Object.entries(VOID_DEPLOY_PACKAGES)) {
 		const namespace = await importVoidDependency(entryUrl, packageName);
 		for (const name of names) {
-			if (typeof namespace[name] !== "function")
+			if (!anyFunctionSchema.safeParse(namespace[name]).success) {
 				throw new Error(
 					`${packageName} does not export a function ${name}.`
 				);
+			}
 			values.set(name, namespace[name]);
 		}
 	}
 	return {
 		...deployInternals(values),
-		frameworkPresets: values.get("FRAMEWORK_PRESETS"),
+		frameworkPresets: voidObjectSchema.parse(
+			values.get("FRAMEWORK_PRESETS")
+		),
 	};
 }
 

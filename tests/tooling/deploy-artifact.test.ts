@@ -1,16 +1,19 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import type { SpawnSyncReturns } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import test from "node:test";
+import test, { after, before, describe } from "node:test";
 import {
-	type Artifact,
-	type ArtifactModule,
 	cronBundleHint,
 	expectedFromConfig,
 	relativeImports,
 	verifyArtifact,
+} from "../../scripts/testing/deploy-artifact.ts";
+import type {
+	Artifact,
+	ArtifactModule,
 } from "../../scripts/testing/deploy-artifact.ts";
 
 // `pnpm check:deploy` itself builds the app (the proof's deploy step runs it
@@ -150,37 +153,51 @@ test("the config is parsed strictly: unknown binding kinds and duplicates stop t
 	assert.throws(() => expectedFromConfig({ ...config, name: 1 }), /name/);
 });
 
-test("pnpm check:deploy refuses undeclared routes, workers_dev or preview_urls before building", (t) => {
-	const directory = mkdtempSync(path.join(tmpdir(), "stack-traffic-check-"));
-	t.after(() => rmSync(directory, { recursive: true, force: true }));
-	writeFileSync(
-		path.join(directory, "void.config.ts"),
-		`export default ${JSON.stringify({
-			cloudflare: {
-				name: "fixture-stack",
-				compatibility_date: "2025-10-08",
-				workers_dev: true,
-				secrets_store_secrets: [
-					{
-						binding: "BETTER_AUTH_SECRET",
-						store_id: "a".repeat(32),
-						secret_name: "FIXTURE_STACK_BETTER_AUTH_SECRET",
-					},
-				],
-			},
-		})};\n`
-	);
-	const result = spawnSync(
-		process.execPath,
-		[path.join(process.cwd(), "scripts/testing/deploy-artifact.ts")],
-		{ cwd: directory, encoding: "utf8", timeout: 60_000 }
-	);
-	assert.equal(result.status, 1, result.stdout + result.stderr);
-	assert.match(
-		result.stderr,
-		/does not declare routes, preview_urls\. void deploy refuses to republish a Worker it did not upload/
-	);
-	assert.doesNotMatch(result.stdout, /as void deploy builds it/);
+describe("pnpm check:deploy traffic guard", () => {
+	let directory = "";
+	let result: SpawnSyncReturns<string> | undefined;
+
+	before(() => {
+		directory = mkdtempSync(path.join(tmpdir(), "stack-traffic-check-"));
+		writeFileSync(
+			path.join(directory, "void.config.ts"),
+			`export default ${JSON.stringify({
+				cloudflare: {
+					name: "fixture-stack",
+					compatibility_date: "2025-10-08",
+					workers_dev: true,
+					secrets_store_secrets: [
+						{
+							binding: "BETTER_AUTH_SECRET",
+							store_id: "a".repeat(32),
+							secret_name: "FIXTURE_STACK_BETTER_AUTH_SECRET",
+						},
+					],
+				},
+			})};\n`
+		);
+		result = spawnSync(
+			process.execPath,
+			[path.join(process.cwd(), "scripts/testing/deploy-artifact.ts")],
+			{ cwd: directory, encoding: "utf8", timeout: 60_000 }
+		);
+	});
+
+	after(() => {
+		if (directory !== "") {
+			rmSync(directory, { recursive: true, force: true });
+		}
+	});
+
+	test("pnpm check:deploy refuses undeclared routes, workers_dev or preview_urls before building", () => {
+		assert.ok(result);
+		assert.equal(result.status, 1, result.stdout + result.stderr);
+		assert.match(
+			result.stderr,
+			/does not declare routes, preview_urls\. void deploy refuses to republish a Worker it did not upload/
+		);
+		assert.doesNotMatch(result.stdout, /as void deploy builds it/);
+	});
 });
 
 test("a split crons/ bundle is explained, other bundling errors are not", () => {

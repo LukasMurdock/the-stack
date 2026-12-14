@@ -1,4 +1,5 @@
-import { Activity, Building2, House, type LucideIcon } from "lucide-react";
+import { Activity, Building2, House } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 
 // The one place a fork names the app and lists its areas. The server enforces
 // access regardless; this only decides what the header offers.
@@ -17,7 +18,7 @@ export type NavItem = {
 
 // In display order. Organization-scoped pages (members, the Projects example)
 // are tabs inside an organization, not areas here.
-const navItems: readonly NavItem[] = [
+const navItems: ReadonlyArray<NavItem> = [
 	{ to: "/", label: "Home", icon: House, audience: "everyone" },
 	{
 		to: "/organizations",
@@ -42,18 +43,20 @@ function offeredTo(audience: Audience, signedIn: boolean): boolean {
 	}
 }
 
-export function navItemsFor(signedIn: boolean): readonly NavItem[] {
+export function navItemsFor(signedIn: boolean): ReadonlyArray<NavItem> {
 	return navItems.filter((item) => offeredTo(item.audience, signedIn));
 }
 
 export type PhoneBar = {
-	readonly bar: readonly NavItem[];
-	readonly more: readonly NavItem[];
+	readonly bar: ReadonlyArray<NavItem>;
+	readonly more: ReadonlyArray<NavItem>;
 };
 
 // Null while every area fits the tab row, so phones keep the plain tabs.
-export function phoneBarFor(items: readonly NavItem[]): PhoneBar | null {
-	if (items.length <= TAB_ROW_AREAS_MAX) return null;
+export function phoneBarFor(items: ReadonlyArray<NavItem>): PhoneBar | null {
+	if (items.length <= TAB_ROW_AREAS_MAX) {
+		return null;
+	}
 	return {
 		bar: items.slice(0, PHONE_BAR_AREAS_MAX),
 		more: items.slice(PHONE_BAR_AREAS_MAX),

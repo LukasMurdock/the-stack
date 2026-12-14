@@ -1,9 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {
-	turretInvestigationExportSchema,
-	type TurretInvestigationExport,
-} from "../../src/contracts/turret-investigation-export";
+import { turretInvestigationExportSchema } from "../../src/contracts/turret-investigation-export";
+import type { TurretInvestigationExport } from "../../src/contracts/turret-investigation-export";
 import { renderInvestigationMarkdown } from "../../src/react-app/features/turret/investigation/exportMarkdown";
 
 const exported: TurretInvestigationExport =

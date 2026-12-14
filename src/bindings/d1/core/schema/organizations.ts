@@ -1,4 +1,3 @@
-import type { z } from "zod";
 import { auth_user } from "./better-auth";
 import { sql } from "drizzle-orm";
 import {
@@ -14,10 +13,20 @@ import {
 	assignableRoleSchema,
 } from "../../../../features/organizations/policy";
 
+function nonEmptyEnum<T extends string>(
+	values: ReadonlyArray<T>
+): [T, ...Array<T>] {
+	const [first, ...rest] = values;
+	if (first === undefined) {
+		throw new Error("Enum column requires at least one value.");
+	}
+	return [first, ...rest];
+}
+
 // Role values are source-controlled enum literals, quoted for SQL CHECK constraints.
-function roleValues(roles: readonly string[]) {
+function roleValues(roles: ReadonlyArray<string>) {
 	return sql.raw(
-		roles.map((role) => `'${role.replace(/'/g, "''")}'`).join(", ")
+		roles.map((role) => `'${role.replaceAll("'", "''")}'`).join(", ")
 	);
 }
 
@@ -39,11 +48,7 @@ export const memberships = sqliteTable(
 			.notNull()
 			.references(() => auth_user.id, { onDelete: "cascade" }),
 		role: text({
-			// SAFETY: this enum is explicitly declared with nonempty values in organization policy.
-			enum: memberRoleSchema.options as [
-				z.infer<typeof memberRoleSchema>,
-				...z.infer<typeof memberRoleSchema>[],
-			],
+			enum: nonEmptyEnum(memberRoleSchema.options),
 		}).notNull(),
 	},
 	(t) => [
@@ -64,11 +69,7 @@ export const invitations = sqliteTable(
 			.references(() => organizations.id, { onDelete: "cascade" }),
 		email: text().notNull(),
 		role: text({
-			// SAFETY: excluding owner leaves the explicitly declared editor and viewer values.
-			enum: assignableRoleSchema.options as [
-				z.infer<typeof assignableRoleSchema>,
-				...z.infer<typeof assignableRoleSchema>[],
-			],
+			enum: nonEmptyEnum(assignableRoleSchema.options),
 		}).notNull(),
 		tokenHash: text("token_hash").notNull().unique(),
 		expiresAt: integer("expires_at").notNull(),

@@ -8,6 +8,7 @@ type TestBindings = {
 
 export function testBindings(bindings: TestBindings): Bindings {
 	// SAFETY: each route fixture supplies the bindings its exercised path uses. Other platform bindings are intentionally absent, and generated string literals are widened for alternate test deployments. This assertion is confined to tests.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Partial Worker binding fixture for tests.
 	return bindings as Bindings;
 }
 

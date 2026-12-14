@@ -1,4 +1,5 @@
-import * as React from "react";
+/** @jsxRuntime automatic */
+import type { CSSProperties } from "react";
 import {
 	Body,
 	Button,
@@ -12,7 +13,8 @@ import {
 	Text,
 } from "react-email";
 
-import { authEmailCopy, type AuthEmailType } from "./auth-email-copy";
+import { authEmailCopy } from "./auth-email-copy";
+import type { AuthEmailType } from "./auth-email-copy";
 
 type AuthEmailProps = {
 	type: AuthEmailType;
@@ -57,7 +59,7 @@ export function AuthEmail({ productName, url, type }: AuthEmailProps) {
 	);
 }
 
-const styles: Record<string, React.CSSProperties> = {
+const styles = {
 	body: {
 		backgroundColor: "#f6f5f2",
 		margin: 0,
@@ -135,4 +137,4 @@ const styles: Record<string, React.CSSProperties> = {
 		margin: 0,
 		color: "#6b7280",
 	},
-};
+} satisfies Record<string, CSSProperties>;

@@ -7,15 +7,17 @@ export function requestObservability(path: string) {
 		captureBreadcrumbs: true,
 		captureErrors: true,
 	};
-	if (!path.startsWith("/api/"))
+	if (!path.startsWith("/api/")) {
 		return { ...defaults, captureBreadcrumbs: false, captureErrors: false };
-	if (path.startsWith("/api/auth/"))
+	}
+	if (path.startsWith("/api/auth/")) {
 		return {
 			...defaults,
 			category: "auth",
 			spanName: "auth.request",
 			captureBreadcrumbs: false,
 		};
+	}
 	if (path.startsWith("/api/turret/")) {
 		// Upload failures must not feed back into the replay error store. Other
 		// ingestion failures remain observable, but no ingest request gets breadcrumbs.
@@ -32,18 +34,21 @@ export function requestObservability(path: string) {
 	}
 	if (path.startsWith("/api/internal/")) {
 		const admin = { ...defaults, category: "admin" };
-		if (path.startsWith("/api/internal/turret/"))
+		if (path.startsWith("/api/internal/turret/")) {
 			return {
 				...admin,
 				spanName: "turret.admin",
 				captureBreadcrumbs: false,
 				captureErrors: false,
 			};
+		}
 		return admin;
 	}
-	if (path === "/api/health")
+	if (path === "/api/health") {
 		return { ...defaults, category: "health", captureBreadcrumbs: false };
-	if (["/api/doc", "/api/scalar", "/api/throw", "/api/fail"].includes(path))
+	}
+	if (["/api/doc", "/api/scalar", "/api/throw", "/api/fail"].includes(path)) {
 		return { ...defaults, captureBreadcrumbs: false };
+	}
 	return defaults;
 }

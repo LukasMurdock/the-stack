@@ -3,7 +3,8 @@ import { memberships } from "../../bindings/d1/core/schema";
 import type { OperationContext } from "../shared/context";
 import { ProductError } from "../shared/context";
 
-import { can, permissionRoles, type OrganizationPermission } from "./policy";
+import { can, permissionRoles } from "./policy";
+import type { OrganizationPermission } from "./policy";
 
 // Keep authorization in the write predicate: membership can change after a read.
 export function membershipPredicate(
@@ -38,7 +39,9 @@ export async function requireMembership(
 				eq(memberships.userId, context.actor.userId)
 			)
 		);
-	if (!member) throw new ProductError("not_found", "Organization not found.");
+	if (!member) {
+		throw new ProductError("not_found", "Organization not found.");
+	}
 	if (!can(member.role, permission)) {
 		throw new ProductError(
 			"forbidden",

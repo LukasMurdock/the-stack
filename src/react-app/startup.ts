@@ -8,7 +8,9 @@ import { initErrorTracking } from "./features/turret/error-tracker";
 captureInvitationLink();
 setApiRequestHeaders((): Record<string, string> => {
 	const turret = getTurretContext();
-	if (!turret) return {};
+	if (!turret) {
+		return {};
+	}
 	return turretCorrelationHeaders(turret, Date.now());
 });
 initErrorTracking();

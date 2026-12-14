@@ -13,9 +13,23 @@ export function sessionSource(
 	atoms: Readonly<Record<string, SessionSource>>
 ): SessionSource {
 	const session = atoms.session;
-	if (session === undefined)
+	if (session === undefined) {
 		throw new Error("Better Auth's client exposes no session atom.");
+	}
 	return session;
+}
+
+async function stopPreviousCapture(
+	previous: { stop: () => Promise<void> } | undefined
+): Promise<void> {
+	if (!previous) {
+		return;
+	}
+	try {
+		await previous.stop();
+	} catch {
+		// Lifecycle stop is best effort and never interrupts page transitions.
+	}
 }
 
 // Subscribing mounts Better Auth's session refresh, including cross-tab updates.
@@ -29,26 +43,34 @@ export function observeTurretCapture(source: SessionSource): () => void {
 		const previous = capture;
 		capture = undefined;
 		// stop() cancels recording and clears context synchronously.
-		void previous?.stop().catch(reportFailure);
+		void stopPreviousCapture(previous);
 	}
-	function reportFailure(error: unknown) {
-		if (import.meta.env.DEV) console.warn("Turret lifecycle failed", error);
+	async function startCapture(current: number) {
+		try {
+			// Keep rrweb and capture code out of unauthenticated page startup.
+			const mod = await import("./session");
+			if (generation !== current) {
+				return;
+			}
+			capture = mod.createTurretSession();
+		} catch {
+			// Capture startup is best effort and never interrupts the page.
+		}
 	}
 	const unsubscribe = source.subscribe((state) => {
-		if (state.isPending) return;
+		if (state.isPending) {
+			return;
+		}
 		const nextUserId = state.error ? null : (state.data?.user.id ?? null);
-		if (nextUserId === userId) return;
+		if (nextUserId === userId) {
+			return;
+		}
 		stop();
 		userId = nextUserId;
-		if (!userId) return;
-		const current = generation;
-		// Keep rrweb and capture code out of unauthenticated page startup.
-		void import("./session")
-			.then((mod) => {
-				if (generation !== current) return;
-				capture = mod.createTurretSession();
-			})
-			.catch(reportFailure);
+		if (!userId) {
+			return;
+		}
+		void startCapture(generation);
 	});
 	return () => {
 		unsubscribe();

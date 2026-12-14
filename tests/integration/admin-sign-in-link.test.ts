@@ -4,7 +4,8 @@ import { Hono } from "hono";
 import { hashPassword } from "better-auth/crypto";
 import { createAuth } from "../../src/worker/auth";
 import { api } from "../../src/worker/api";
-import worker, { type Bindings } from "../../src/worker/index";
+import worker from "../../src/worker/index";
+import type { Bindings } from "../../src/worker/index";
 import {
 	SIGN_IN_LINK_COOLDOWN_SECONDS,
 	signInLinkCooldownKey,
@@ -16,6 +17,7 @@ import {
 } from "../../src/contracts/email-send-outcome";
 import { productErrorSchema } from "../../src/contracts/operation";
 import { fakeKv } from "../helpers/fake-kv";
+import { captureFormattedLogs } from "../helpers/json";
 import { productFixture } from "../helpers/product";
 import { testBindings, untracedExecutionContext } from "../helpers/worker";
 
@@ -33,17 +35,7 @@ async function signInLinkFixture(
 	t: test.TestContext,
 	options: { email: "configured" | "missing" } = { email: "configured" }
 ) {
-	const logged: string[] = [];
-	for (const method of ["log", "info", "warn", "error", "debug"] as const)
-		t.mock.method(console, method, (...args: unknown[]) => {
-			logged.push(
-				args
-					.map((arg) =>
-						typeof arg === "string" ? arg : JSON.stringify(arg)
-					)
-					.join(" ")
-			);
-		});
+	const logged = captureFormattedLogs(t);
 	t.mock.method(globalThis, "fetch", async (url: string | URL | Request) => {
 		assert.match(
 			String(url),
@@ -54,7 +46,7 @@ async function signInLinkFixture(
 	const f = productFixture();
 	t.after(() => f.sqlite.close());
 	const store = fakeKv();
-	const sent: SentEmail[] = [];
+	const sent: Array<SentEmail> = [];
 	const env = testBindings({
 		CORE_DB: f.binding,
 		CORE_KV: store.binding,
@@ -70,8 +62,9 @@ async function signInLinkFixture(
 				? undefined
 				: {
 						async send(message) {
-							if (!("subject" in message))
+							if (!("subject" in message)) {
 								throw new Error("Expected email builder");
+							}
 							sent.push({
 								to: String(message.to),
 								subject: message.subject,
@@ -85,16 +78,17 @@ async function signInLinkFixture(
 		.prepare("update auth_user set role = 'admin' where id = 'owner'")
 		.run();
 	const passwordHash = await hashPassword(fixturePassword);
-	for (const id of ["owner", "viewer"])
+	for (const id of ["owner", "viewer"]) {
 		f.sqlite
 			.prepare(
 				"insert into auth_account (id, account_id, provider_id, user_id, password, updated_at) values (?, ?, 'credential', ?, ?, ?)"
 			)
 			.run(crypto.randomUUID(), id, id, passwordHash, Date.now());
+	}
 	const auth = createAuth(env);
 	const headers = new Headers({ Origin: origin });
 	// Collects background work (the email send) so a test can wait for it.
-	const pending: Promise<unknown>[] = [];
+	const pending: Array<Promise<unknown>> = [];
 	const context: ExecutionContext = {
 		...untracedExecutionContext(),
 		waitUntil(promise) {
@@ -117,11 +111,12 @@ async function signInLinkFixture(
 		userId: string,
 		request: { token?: string; origin?: string } = {}
 	) {
-		const requestHeaders: Record<string, string> = {
+		const requestHeaders = new Headers({
 			Origin: request.origin ?? origin,
-		};
-		if (request.token)
-			requestHeaders.Authorization = `Bearer ${request.token}`;
+		});
+		if (request.token) {
+			requestHeaders.set("Authorization", `Bearer ${request.token}`);
+		}
 		const response = await app.request(
 			`${origin}/api/internal/users/${encodeURIComponent(userId)}/sign-in-link`,
 			{ method: "POST", headers: requestHeaders },
@@ -270,7 +265,7 @@ test("sign-in links are refused inside the cooldown, for unknown users, and for 
 	// Once it has passed, the next click sends again.
 	store.stored.set(
 		signInLinkCooldownKey("editor"),
-		String(Date.now() - SIGN_IN_LINK_COOLDOWN_SECONDS * 1_000)
+		String(Date.now() - SIGN_IN_LINK_COOLDOWN_SECONDS * 1000)
 	);
 	assert.equal((await sendLink("editor", { token: admin })).status, 202);
 	assert.equal(sent.length, 3);
@@ -288,7 +283,7 @@ test("sign-in links are refused inside the cooldown, for unknown users, and for 
 	// An expired ban no longer applies (Better Auth lifts it at sign-in).
 	f.sqlite
 		.prepare("update auth_user set ban_expires = ? where id = 'viewer'")
-		.run(Date.now() - 1_000);
+		.run(Date.now() - 1000);
 	assert.equal((await sendLink("viewer", { token: admin })).status, 202);
 	assert.equal(sent.length, 4);
 });

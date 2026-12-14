@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { requestObservability } from "./request-policy";
 import { readTurretCorrelation } from "../../contracts/turret-correlation";
 import { getRequestLocation } from "../../lib/cloudflareRequest";
@@ -10,7 +11,8 @@ declare module "hono" {
 import { recordOperation } from "./metrics";
 import { createMiddleware } from "hono/factory";
 import type { Bindings } from "../index";
-import { wrapD1Database, type D1Span } from "./d1Proxy";
+import { wrapD1Database } from "./d1Proxy";
+import type { D1Span, D1SpanCollector } from "./d1Proxy";
 import { createApiRequestLogger } from "./evlog";
 import { traceOperation } from "./tracing";
 import { apiRouteLabel } from "./route-label";
@@ -22,6 +24,89 @@ export function resolveRequestId(input: string | null): string {
 	return input && /^[A-Za-z0-9._:-]{1,128}$/.test(input)
 		? input
 		: crypto.randomUUID();
+}
+
+function createD1Collector(captureBreadcrumbs: boolean) {
+	const d1Spans: Array<D1Span> = [];
+	const d1 = {
+		captured: captureBreadcrumbs,
+		queries: 0,
+		timeMs: 0,
+		rowsRead: 0,
+		rowsWritten: 0,
+		errors: 0,
+		droppedSpans: 0,
+	};
+	const collector: D1SpanCollector = {
+		push(span: D1Span) {
+			if (span.kind === "d1.query") {
+				d1.queries++;
+				d1.timeMs += span.durationMs;
+				d1.rowsRead += span.rowsRead ?? 0;
+				d1.rowsWritten += span.rowsWritten ?? 0;
+			} else {
+				d1.errors++;
+			}
+			if (d1Spans.length < MAX_REPLAY_D1_SPANS) {
+				d1Spans.push(span);
+			} else {
+				d1.droppedSpans++;
+			}
+		},
+	};
+	return { d1, d1Spans, collector };
+}
+
+function wrapRequestD1Bindings(
+	requestEnv: Bindings,
+	collector: D1SpanCollector
+): void {
+	if (requestEnv.CORE_DB) {
+		requestEnv.CORE_DB = wrapD1Database({
+			db: requestEnv.CORE_DB,
+			dbName: "CORE_DB",
+			collector,
+		});
+	}
+	if (requestEnv.TURRET_DB) {
+		requestEnv.TURRET_DB = wrapD1Database({
+			db: requestEnv.TURRET_DB,
+			dbName: "TURRET_DB",
+			collector,
+		});
+	}
+}
+
+function resolveErrorKind(
+	hasException: boolean,
+	status: number
+): "exception" | "http_5xx" | null {
+	if (hasException) {
+		return "exception";
+	}
+	if (status >= 500) {
+		return "http_5xx";
+	}
+	return null;
+}
+
+function resolveErrorMessage(
+	cause: unknown,
+	errorKind: "exception" | "http_5xx" | null,
+	status: number
+): string | null {
+	if (cause instanceof Error) {
+		return cause.message;
+	}
+	const parsedString = z.string().safeParse(cause);
+	if (parsedString.success) {
+		return parsedString.data;
+	}
+	return errorKind ? `HTTP ${status}` : null;
+}
+
+function formatCaughtError(cause: unknown): Error | string {
+	return cause instanceof Error ? cause : String(cause);
 }
 
 export const observeRequest = createMiddleware<{ Bindings: Bindings }>(
@@ -59,54 +144,18 @@ export const observeRequest = createMiddleware<{ Bindings: Bindings }>(
 			},
 			route: { pathTemplate },
 		});
-		const d1Spans: D1Span[] = [];
-		const d1 = {
-			captured: captureBreadcrumbs,
-			queries: 0,
-			timeMs: 0,
-			rowsRead: 0,
-			rowsWritten: 0,
-			errors: 0,
-			droppedSpans: 0,
-		};
-		const collector = {
-			push(span: D1Span) {
-				if (span.kind === "d1.query") {
-					d1.queries++;
-					d1.timeMs += span.durationMs;
-					d1.rowsRead += span.rowsRead ?? 0;
-					d1.rowsWritten += span.rowsWritten ?? 0;
-				} else {
-					d1.errors++;
-				}
-				if (d1Spans.length < MAX_REPLAY_D1_SPANS) d1Spans.push(span);
-				else d1.droppedSpans++;
-			},
-		};
+		const { d1, d1Spans, collector } =
+			createD1Collector(captureBreadcrumbs);
 
 		// Wrap D1 bindings per request to capture query spans.
 		if (captureBreadcrumbs) {
-			const requestEnv = c.env;
-			if (requestEnv.CORE_DB) {
-				requestEnv.CORE_DB = wrapD1Database({
-					db: requestEnv.CORE_DB,
-					dbName: "CORE_DB",
-					collector,
-				});
-			}
-			if (requestEnv.TURRET_DB) {
-				requestEnv.TURRET_DB = wrapD1Database({
-					db: requestEnv.TURRET_DB,
-					dbName: "TURRET_DB",
-					collector,
-				});
-			}
+			wrapRequestD1Bindings(c.env, collector);
 		}
 
 		const t0 = Date.now();
-		let caughtError: unknown = null;
-
+		let caughtError: unknown;
 		let hasException = false;
+
 		try {
 			await traceOperation(
 				c.executionCtx,
@@ -125,8 +174,9 @@ export const observeRequest = createMiddleware<{ Bindings: Bindings }>(
 					});
 					// Hono converts route exceptions into responses before next() returns.
 					// An error mapped to an expected 4xx outcome is already handled.
-					if (c.error && c.res.status >= 500)
+					if (c.error && c.res.status >= 500) {
 						span?.recordException(c.error);
+					}
 				}
 			);
 			if (c.error && c.res.status >= 500) {
@@ -148,7 +198,14 @@ export const observeRequest = createMiddleware<{ Bindings: Bindings }>(
 				// ignore
 			}
 
-			if (captureErrors && (hasException || status >= 500)) {
+			const errorKind = resolveErrorKind(hasException, status);
+			const errorMessage = resolveErrorMessage(
+				caughtError,
+				errorKind,
+				status
+			);
+
+			if (captureErrors && errorKind !== null) {
 				c.executionCtx.waitUntil(
 					recordWorkerError({
 						env: originalEnv,
@@ -156,44 +213,21 @@ export const observeRequest = createMiddleware<{ Bindings: Bindings }>(
 						requestId,
 						pathTemplate,
 						status,
-						kind: hasException ? "exception" : "http_5xx",
+						kind: errorKind,
 						correlation,
 						error: caughtError,
 					})
 				);
 			}
-			const {
-				queries: d1QueriesCount,
-				timeMs: d1QueriesTimeMs,
-				rowsRead: d1RowsRead,
-				rowsWritten: d1RowsWritten,
-				errors: d1ErrorsCount,
-			} = d1;
 
-			const errorKind = hasException
-				? "exception"
-				: status >= 500
-					? "http_5xx"
-					: null;
-			const errorMessage =
-				caughtError instanceof Error
-					? caughtError.message
-					: typeof caughtError === "string"
-						? caughtError
-						: errorKind
-							? `HTTP ${status}`
-							: null;
-
-			if (hasException)
-				requestLog.error(
-					caughtError instanceof Error
-						? caughtError
-						: String(caughtError)
-				);
-			if (errorKind)
+			if (hasException) {
+				requestLog.error(formatCaughtError(caughtError));
+			}
+			if (errorKind) {
 				requestLog.set({
 					error: { kind: errorKind, message: errorMessage },
 				});
+			}
 			requestLog.set({ durationMs, d1 });
 
 			requestLog.emit({ status });
@@ -222,11 +256,11 @@ export const observeRequest = createMiddleware<{ Bindings: Bindings }>(
 						durationMs,
 						rayId,
 						colo,
-						d1QueriesCount,
-						d1QueriesTimeMs,
-						d1RowsRead,
-						d1RowsWritten,
-						d1ErrorsCount,
+						d1QueriesCount: d1.queries,
+						d1QueriesTimeMs: d1.timeMs,
+						d1RowsRead: d1.rowsRead,
+						d1RowsWritten: d1.rowsWritten,
+						d1ErrorsCount: d1.errors,
 						errorKind,
 						errorMessage,
 						d1Spans,

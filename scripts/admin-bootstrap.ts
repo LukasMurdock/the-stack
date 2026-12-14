@@ -8,13 +8,13 @@ import {
 	secretsStorePrefix,
 } from "../config/cloudflare.mjs";
 import {
-	type Command,
 	CommandError,
 	isEntryPoint,
 	parseCommandLine,
 	runCli,
 	UsageError,
 } from "./lib/cli.ts";
+import type { Command } from "./lib/cli.ts";
 import { productionOrigin } from "./lib/release.ts";
 import { z } from "zod";
 
@@ -27,7 +27,7 @@ const DELIVERIES = ["response", "email"] as const;
 type Delivery = (typeof DELIVERIES)[number];
 // Plain HTTP would carry the secret and the password in the clear; only a
 // server on this machine may use it.
-const LOOPBACK_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 export const ADMIN_BOOTSTRAP_USAGE = `Usage: BOOTSTRAP_SECRET=... pnpm admin:bootstrap [--url <origin>] [--delivery response|email]
 
@@ -49,7 +49,7 @@ export type AdminBootstrapOptions = {
 };
 
 export function parseAdminBootstrapOptions(
-	argv: readonly string[],
+	argv: ReadonlyArray<string>,
 	env: Readonly<Record<string, string | undefined>>,
 	defaultAppUrl: string
 ): Command<AdminBootstrapOptions> {
@@ -58,25 +58,30 @@ export function parseAdminBootstrapOptions(
 		delivery: { type: "string" },
 		help: { type: "boolean", short: "h" },
 	});
-	if (values.help === true) return { kind: "help" };
-	if (positionals.length > 0)
+	if (values.help === true) {
+		return { kind: "help" };
+	}
+	if (positionals.length > 0) {
 		throw new UsageError(`Unexpected argument: ${positionals.join(" ")}.`);
+	}
 	const delivery = DELIVERIES.find(
 		(mode) => mode === (values.delivery ?? "response")
 	);
-	if (delivery === undefined)
+	if (delivery === undefined) {
 		throw new UsageError(
 			`--delivery must be response or email, got "${values.delivery}".`
 		);
+	}
 	const origin =
 		values.url === undefined
 			? productionOrigin(defaultAppUrl)
 			: parseOrigin(values.url);
 	const secret = env.BOOTSTRAP_SECRET ?? "";
-	if (secret.trim().length === 0)
+	if (secret.trim().length === 0) {
 		throw new UsageError(
 			`Set BOOTSTRAP_SECRET to the value stored in Secrets Store as ${secretsStorePrefix}BOOTSTRAP_SECRET.`
 		);
+	}
 	return { kind: "run", options: { origin, delivery, secret } };
 }
 
@@ -90,9 +95,12 @@ function parseOrigin(value: string): string {
 			{ cause: error }
 		);
 	}
-	if (url.protocol === "https:") return url.origin;
-	if (url.protocol === "http:" && LOOPBACK_HOSTS.includes(url.hostname))
+	if (url.protocol === "https:") {
 		return url.origin;
+	}
+	if (url.protocol === "http:" && LOOPBACK_HOSTS.has(url.hostname)) {
+		return url.origin;
+	}
 	throw new UsageError(
 		`--url must use https (http is allowed only for localhost), got "${value}".`
 	);
@@ -129,10 +137,11 @@ export async function adminBootstrap(
 		);
 		return;
 	}
-	if (reply.credential === undefined)
+	if (reply.credential === undefined) {
 		throw new CommandError(
 			`${url} did not return a credential; is the deployment up to date?`
 		);
+	}
 	io.log(`Admin:    ${reply.credential.email}`);
 	io.log(`Password: ${reply.credential.password}`);
 	io.log(
@@ -165,11 +174,12 @@ async function post(
 			signal: AbortSignal.timeout(BOOTSTRAP_REQUEST_TIMEOUT_MS),
 		});
 	} catch (error: unknown) {
-		if (error instanceof Error && error.name === "TimeoutError")
+		if (error instanceof Error && error.name === "TimeoutError") {
 			throw new CommandError(
-				`${url} did not answer within ${BOOTSTRAP_REQUEST_TIMEOUT_MS / 1_000} s.`,
+				`${url} did not answer within ${BOOTSTRAP_REQUEST_TIMEOUT_MS / 1000} s.`,
 				{ cause: error }
 			);
+		}
 		const reason = error instanceof Error ? error.message : String(error);
 		throw new CommandError(`Could not reach ${url}: ${reason}`, {
 			cause: error,
@@ -177,22 +187,29 @@ async function post(
 	}
 }
 
+const byteChunkSchema = z.instanceof(Uint8Array);
+
 async function readBounded(response: Response, url: string): Promise<string> {
 	const reader = response.body?.getReader();
-	if (reader === undefined) return "";
-	const chunks: Uint8Array[] = [];
+	if (reader === undefined) {
+		return "";
+	}
+	const chunks: Array<Uint8Array> = [];
 	let sizeBytes = 0;
 	for (;;) {
-		const { done, value } = await reader.read();
-		if (done) break;
-		sizeBytes += value.byteLength;
+		const step = await reader.read();
+		if (step.done) {
+			break;
+		}
+		const chunk = byteChunkSchema.parse(step.value);
+		sizeBytes += chunk.byteLength;
 		if (sizeBytes > BOOTSTRAP_RESPONSE_BYTES_MAX) {
 			await reader.cancel();
 			throw new CommandError(
 				`${url} returned more than ${BOOTSTRAP_RESPONSE_BYTES_MAX} bytes; is this the app's origin?`
 			);
 		}
-		chunks.push(value);
+		chunks.push(chunk);
 	}
 	return new TextDecoder().decode(Buffer.concat(chunks));
 }
@@ -208,8 +225,9 @@ function parseReply(text: string, url: string): z.infer<typeof replySchema> {
 		);
 	}
 	const reply = replySchema.safeParse(json);
-	if (!reply.success)
+	if (!reply.success) {
 		throw new CommandError(`${url} returned an unexpected reply.`);
+	}
 	return reply.data;
 }
 
@@ -233,7 +251,7 @@ function failureMessage(status: number, url: string): string {
 	}
 }
 
-if (isEntryPoint(import.meta.url))
+if (isEntryPoint(import.meta.url)) {
 	await runCli({
 		usage: ADMIN_BOOTSTRAP_USAGE,
 		parse: () =>
@@ -251,3 +269,4 @@ if (isEntryPoint(import.meta.url))
 				options
 			),
 	});
+}

@@ -1,9 +1,9 @@
-import { execFileSync } from "node:child_process";
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
 import { flagsResponseSchema } from "../../src/contracts/feature-flags";
 import { PAGE_SIZE } from "../../src/contracts/pagination";
 import { projectResponseSchema } from "../../src/features/projects/contracts";
+import { enableE2eOrganizationFlag } from "./local-state";
 import {
 	createOrganization,
 	joinedViewer,
@@ -24,7 +24,9 @@ test("project creation preserves the draft after failure and persists after retr
 		reason?: string;
 	}> = [];
 	page.on("request", (request) => {
-		if (!request.url().endsWith("/outcome")) return;
+		if (!request.url().endsWith("/outcome")) {
+			return;
+		}
 		outcomes.push(
 			z
 				.object({
@@ -198,8 +200,9 @@ test("the project count ships dark until projects-total is on for the organizati
 	const organizationId = /\/organizations\/([^/]+)/.exec(
 		new URL(page.url()).pathname
 	)?.[1];
-	if (organizationId === undefined)
+	if (organizationId === undefined) {
 		throw new Error("Organization ID is required.");
+	}
 	const count = page.getByText(`0 projects in ${name}`, { exact: true });
 	const flagsServed = page.waitForResponse((response) =>
 		response.url().includes("/api/flags?")
@@ -212,19 +215,7 @@ test("the project count ships dark until projects-total is on for the organizati
 		page.getByRole("heading", { name: "Projects", exact: true })
 	).toBeVisible();
 	await expect(count).toHaveCount(0);
-	// The same command a developer runs, against this run's local store.
-	execFileSync(
-		process.execPath,
-		[
-			"scripts/flags.ts",
-			"on",
-			"projects-total",
-			"--organization",
-			organizationId,
-			"--e2e",
-		],
-		{ env: process.env, stdio: "pipe" }
-	);
+	enableE2eOrganizationFlag("projects-total", organizationId);
 	await page.reload();
 	await expect(count).toBeVisible();
 });

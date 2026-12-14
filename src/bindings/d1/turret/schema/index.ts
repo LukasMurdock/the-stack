@@ -226,6 +226,7 @@ export const turretRequestSpans = sqliteTable(
 		kind: text("kind").notNull(),
 		db: text("db"),
 		durationMs: integer("duration_ms").notNull(),
+		// oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- Matches the applied D1 column name "sql_shape" (enforced by tests/unit/schema-casing.test.ts).
 		sqlShape: text("sql_shape"),
 		rowsRead: integer("rows_read"),
 		rowsWritten: integer("rows_written"),

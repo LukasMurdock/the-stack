@@ -5,7 +5,6 @@
 
 import { spawnSync } from "node:child_process";
 import {
-	type Command,
 	CommandError,
 	errorCode,
 	isEntryPoint,
@@ -14,9 +13,8 @@ import {
 	runCli,
 	UsageError,
 } from "./lib/cli.ts";
+import type { Command } from "./lib/cli.ts";
 import {
-	type Check,
-	type CheckSummary,
 	CHECK_RUNS_PER_PAGE_MAX,
 	failureExcerpt,
 	formatChecks,
@@ -24,8 +22,8 @@ import {
 	parseTarget,
 	ReleaseError,
 	summarizeChecks,
-	type Target,
 } from "./lib/release.ts";
+import type { Check, CheckSummary, Target } from "./lib/release.ts";
 
 export const CI_WAIT_TIMEOUT_MINUTES_DEFAULT = 30;
 export const CI_WAIT_TIMEOUT_MS_DEFAULT =
@@ -69,7 +67,7 @@ export type ExecOptions = {
 export type ReleaseIo = {
 	exec(
 		command: string,
-		args: readonly string[],
+		args: ReadonlyArray<string>,
 		options: ExecOptions
 	): ExecResult;
 	fetch(url: string, init: RequestInit): Promise<Response>;
@@ -93,10 +91,11 @@ export const defaultIo: ReleaseIo = {
 			timeout: options.timeoutMs ?? undefined,
 		});
 		if (result.error !== undefined) {
-			if (errorCode(result.error) === "ETIMEDOUT")
+			if (errorCode(result.error) === "ETIMEDOUT") {
 				throw new CommandError(
-					`${command} ${args.join(" ")} did not finish within ${(options.timeoutMs ?? 0) / 1_000} s.`
+					`${command} ${args.join(" ")} did not finish within ${(options.timeoutMs ?? 0) / 1000} s.`
 				);
+			}
 			throw result.error;
 		}
 		return {
@@ -107,7 +106,9 @@ export const defaultIo: ReleaseIo = {
 	},
 	fetch: (url, init) => fetch(url, init),
 	sleep: (durationMs) =>
-		new Promise((resolve) => setTimeout(resolve, durationMs)),
+		new Promise((resolve) => {
+			setTimeout(resolve, durationMs);
+		}),
 	nowMs: () => Date.now(),
 	log(line) {
 		process.stdout.write(`${line}\n`);
@@ -115,7 +116,9 @@ export const defaultIo: ReleaseIo = {
 };
 
 export function parseCiTimeoutMs(minutes: string | undefined): number {
-	if (minutes === undefined) return CI_WAIT_TIMEOUT_MS_DEFAULT;
+	if (minutes === undefined) {
+		return CI_WAIT_TIMEOUT_MS_DEFAULT;
+	}
 	const parsed = parseBoundedInteger(minutes, {
 		name: "--timeout (minutes)",
 		min: 1,
@@ -125,17 +128,20 @@ export function parseCiTimeoutMs(minutes: string | undefined): number {
 }
 
 export function parseCiWaitOptions(
-	argv: readonly string[]
+	argv: ReadonlyArray<string>
 ): Command<CiWaitOptions> {
 	const { values, positionals } = parseCommandLine(argv, {
 		timeout: { type: "string" },
 		help: { type: "boolean", short: "h" },
 	});
-	if (values.help === true) return { kind: "help" };
-	if (positionals.length > 1)
+	if (values.help === true) {
+		return { kind: "help" };
+	}
+	if (positionals.length > 1) {
 		throw new UsageError(
 			`Expected at most one ref or pull request, got: ${positionals.join(" ")}.`
 		);
+	}
 	return {
 		kind: "run",
 		options: {
@@ -148,16 +154,17 @@ export function parseCiWaitOptions(
 export function capture(
 	io: ReleaseIo,
 	command: string,
-	args: readonly string[]
+	args: ReadonlyArray<string>
 ): string {
 	const result = io.exec(command, args, {
 		stdio: "capture",
 		timeoutMs: COMMAND_TIMEOUT_MS,
 	});
-	if (result.status !== 0)
+	if (result.status !== 0) {
 		throw new ReleaseError(
 			`${command} ${args.join(" ")} failed: ${(result.stderr || result.stdout).trim()}`
 		);
+	}
 	return result.stdout.trim();
 }
 
@@ -182,11 +189,13 @@ export function resolveSha(io: ReleaseIo, target: Target): string {
 	}
 }
 
-function printFailureLogs(io: ReleaseIo, failed: readonly Check[]): void {
+function printFailureLogs(io: ReleaseIo, failed: ReadonlyArray<Check>): void {
 	for (const check of failed) {
 		const url = check.url === null ? "" : ` ${check.url}`;
 		io.log(`\n--- ${check.name}: ${check.conclusion}${url}`);
-		if (check.jobId === null) continue;
+		if (check.jobId === null) {
+			continue;
+		}
 		const log = io.exec(
 			"gh",
 			["run", "view", "--job", check.jobId, "--log-failed"],
@@ -209,10 +218,11 @@ function readChecks(io: ReleaseIo, sha: string): CheckSummary {
 		],
 		{ stdio: "capture", timeoutMs: COMMAND_TIMEOUT_MS }
 	);
-	if (result.status !== 0)
+	if (result.status !== 0) {
 		throw new ReleaseError(
 			`Could not read check runs for ${sha.slice(0, 12)} (is it pushed?): ${result.stderr.trim()}`
 		);
+	}
 	return summarizeChecks(parseCheckRuns(result.stdout));
 }
 
@@ -229,7 +239,9 @@ export async function waitForChecks(
 		const listing = formatChecks(summary.checks);
 		if (summary.state !== "pending") {
 			io.log(listing);
-			if (summary.state === "passed") return summary;
+			if (summary.state === "passed") {
+				return summary;
+			}
 			printFailureLogs(io, summary.failed);
 			const names = summary.failed.map((check) => check.name);
 			throw new ReleaseError(`CI failed: ${names.join(", ")}.`);
@@ -238,15 +250,16 @@ export async function waitForChecks(
 			io.log(listing);
 			reported = listing;
 		}
-		if (io.nowMs() >= deadlineMs)
+		if (io.nowMs() >= deadlineMs) {
 			throw new ReleaseError(
 				`CI did not finish within ${timing.ciTimeoutMs / 60_000} minutes.`
 			);
+		}
 		await io.sleep(timing.pollIntervalMs);
 	}
 }
 
-if (isEntryPoint(import.meta.url))
+if (isEntryPoint(import.meta.url)) {
 	await runCli({
 		usage: CI_WAIT_USAGE,
 		parse: () => parseCiWaitOptions(process.argv.slice(2)),
@@ -259,3 +272,4 @@ if (isEntryPoint(import.meta.url))
 			defaultIo.log("CI passed.");
 		},
 	});
+}
