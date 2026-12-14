@@ -83,7 +83,7 @@ async function settingsFixture(t: TestContext, role = "admin") {
 			{ waitUntil() {}, passThroughOnException() {}, props: {} }
 		);
 	}
-	return { request, stored, writes };
+	return { request, stored, writes, env, signedIn };
 }
 
 test("policy updates reject invalid input before storage and preserve omitted nested settings", async (t) => {
@@ -297,4 +297,25 @@ test("Turret admin authorization matches its documented responses across every r
 		}
 	}
 	assert.ok(checked > 0);
+});
+
+test("Turret admin endpoints enforce Cache-Control: no-store and same-origin requests", async (t) => {
+	const { request, env, signedIn } = await settingsFixture(t, "admin");
+	const ok = await request("compliance");
+	assert.equal(ok.status, 200);
+	assert.equal(ok.headers.get("Cache-Control"), "no-store");
+
+	const crossOrigin = await api.request(
+		"http://localhost:4321/internal/turret/compliance",
+		{
+			method: "GET",
+			headers: {
+				Origin: "https://evil.example",
+				Authorization: `Bearer ${signedIn.token}`,
+			},
+		},
+		env
+	);
+	assert.equal(crossOrigin.status, 403);
+	assert.equal(crossOrigin.headers.get("Cache-Control"), "no-store");
 });

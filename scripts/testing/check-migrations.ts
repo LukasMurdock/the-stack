@@ -16,7 +16,11 @@ import {
 	migratedSqlite,
 	migrationDirectory,
 } from "../../tests/helpers/migrations";
-import { migrationProblems, type Rule } from "./migration-guard";
+import {
+	migrationChecksumProblems,
+	migrationProblems,
+} from "./migration-guard";
+import type { Migration, Rule } from "./migration-guard";
 
 function tableSchema(sqlite: Database.Database, table: string) {
 	const indexes = z
@@ -46,9 +50,30 @@ function tableSchema(sqlite: Database.Database, table: string) {
 	};
 }
 
-// Applied migrations the guard would refuse today. They can't change; each
-// says why it stands.
-const allowed: Record<string, Rule[]> = {
+const checksumLedgerSchema = z.object({
+	version: z.literal(1),
+	migrations: z.record(z.string(), z.string()),
+});
+const recordedChecksums = checksumLedgerSchema.parse(
+	JSON.parse(
+		readFileSync(
+			new URL("./migration-checksums.json", import.meta.url),
+			"utf8"
+		)
+	)
+).migrations;
+
+// Historical migrations recorded in migration-checksums.json were already
+// applied before the expand-only `contract` rule existed; grandfather only
+// those exact recorded files while enforcing expand-only on every new one.
+const contractAllow: Array<Rule> = ["contract"];
+const allowed: Record<string, Array<Rule>> = {
+	...Object.fromEntries(
+		Object.keys(recordedChecksums).map((migrationName) => [
+			migrationName,
+			contractAllow,
+		])
+	),
 	// Nothing references the rebuilt Turret tables, so the pragma is only
 	// noise. The copy wrote the text "rrweb_start_ts_ms" and
 	// "rrweb_last_ts_ms" into sessions that existed then (the columns come
@@ -57,28 +82,34 @@ const allowed: Record<string, Rule[]> = {
 	"turret/0003_gigantic_millenium_guard.sql": [
 		"foreign-keys-off",
 		"copy-missing-column",
+		"contract",
 	],
-	"turret/0003_sturdy_scorpion.sql": ["foreign-keys-off"],
+	"turret/0003_sturdy_scorpion.sql": ["foreign-keys-off", "contract"],
 };
+
+const allMigrations: Array<Migration> = [];
 const problems = (["core", "turret"] as const).flatMap((name) => {
 	const folder = migrationDirectory(name);
-	return migrationProblems(
-		readdirSync(folder)
-			.filter((file) => file.endsWith(".sql"))
-			.sort()
-			.map((file) => ({
-				name: `${name}/${file}`,
-				sql: readFileSync(new URL(file, folder), "utf8"),
-			})),
-		allowed
-	);
+	const chain = readdirSync(folder)
+		.filter((file) => file.endsWith(".sql"))
+		.sort()
+		.map((file) => ({
+			name: `${name}/${file}`,
+			sql: readFileSync(new URL(file, folder), "utf8"),
+		}));
+	allMigrations.push(...chain);
+	return migrationProblems(chain, allowed);
 });
-assert.deepEqual(
-	problems,
-	[],
-	`Migrations D1 would break on:\n${problems.join("\n")}`
+const checksumProblems = migrationChecksumProblems(
+	allMigrations,
+	recordedChecksums
 );
-console.log("Migrations pass the D1 migration guard.");
+assert.deepEqual(
+	[...checksumProblems, ...problems],
+	[],
+	`Migrations D1 would break on:\n${[...checksumProblems, ...problems].join("\n")}`
+);
+console.log("Migrations pass the D1 migration guard and checksum ledger.");
 
 const directory = mkdtempSync(join(tmpdir(), "stack-d1-migrations-"));
 try {
@@ -98,7 +129,7 @@ try {
 			})),
 		})
 	);
-	for (const binding of ["CORE_DB", "TURRET_DB"])
+	for (const binding of ["CORE_DB", "TURRET_DB"]) {
 		execFileSync(
 			"pnpm",
 			[
@@ -114,8 +145,9 @@ try {
 				"--persist-to",
 				join(directory, "state"),
 			],
-			{ stdio: "inherit" }
+			{ stdio: ["ignore", "inherit", "inherit"] }
 		);
+	}
 	const filenames = readdirSync(join(directory, "state"), {
 		recursive: true,
 		encoding: "utf8",
@@ -145,14 +177,16 @@ try {
 								"SELECT 1 FROM sqlite_master WHERE type='table' AND name=?"
 							)
 							.get(tables[0].name)
-					)
+					) {
 						continue;
-					for (const table of tables)
+					}
+					for (const table of tables) {
 						assert.deepEqual(
 							tableSchema(actual, table.name),
 							tableSchema(expected, table.name),
 							`${name}.${table.name}: D1 and test fixture differ`
 						);
+					}
 					checked = true;
 				} finally {
 					actual.close();

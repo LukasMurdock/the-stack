@@ -66,6 +66,7 @@ const MIGRATION_FILES = [
 	`${MIGRATIONS_DIRECTORY}/meta/0003_snapshot.json`,
 ] as const;
 const JOURNAL_PATH = `${MIGRATIONS_DIRECTORY}/meta/_journal.json`;
+const CHECKSUMS_PATH = "scripts/testing/migration-checksums.json";
 const PACKAGE_JSON_PATH = "package.json";
 const PACKAGE_SCRIPT = "example:remove";
 const COMMAND_TIMEOUT_MS = 5 * 60_000;
@@ -155,7 +156,11 @@ const journalEntrySchema = z.looseObject({ tag: z.string() });
 const packageScriptsSchema = z.record(z.string(), z.string());
 
 export type MigrationPlan =
-	| { readonly kind: "delete"; readonly journal: string }
+	| {
+			readonly kind: "delete";
+			readonly journal: string;
+			readonly checksums?: string;
+	  }
 	| { readonly kind: "drop" };
 
 export type RemovalPlan = {
@@ -200,9 +205,21 @@ function planMigration(root: string, deployed: boolean): MigrationPlan {
 		throw new CommandError(
 			`Core migrations after ${MIGRATION_TAG} exist, so this history has probably been applied somewhere. Rerun with --deployed to keep it and drop the table in a new migration.`
 		);
+	let checksums: string | undefined;
+	if (existsSync(path.join(root, CHECKSUMS_PATH))) {
+		const ledger = readJsonObject(root, CHECKSUMS_PATH);
+		const migrations = packageScriptsSchema.parse(ledger.migrations);
+		const kept = Object.fromEntries(
+			Object.entries(migrations).filter(
+				([name]) => name !== `core/${MIGRATION_TAG}.sql`
+			)
+		);
+		checksums = jsonText({ ...ledger, migrations: kept });
+	}
 	return {
 		kind: "delete",
 		journal: jsonText({ ...journal, entries: entries.slice(0, position) }),
+		...(checksums !== undefined && { checksums }),
 	};
 }
 
@@ -285,6 +302,13 @@ export function applyRemoval(root: string, plan: RemovalPlan): void {
 	if (plan.migration.kind === "delete") {
 		writeFileSync(path.join(root, JOURNAL_PATH), plan.migration.journal);
 		formatted.push(JOURNAL_PATH);
+		if (plan.migration.checksums !== undefined) {
+			writeFileSync(
+				path.join(root, CHECKSUMS_PATH),
+				plan.migration.checksums
+			);
+			formatted.push(CHECKSUMS_PATH);
+		}
 	}
 	// Astro sync runs the TanStack Router generator, rewriting routeTree.gen.ts.
 	run(root, ["exec", "astro", "sync"]);

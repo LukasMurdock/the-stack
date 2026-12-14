@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { migrationProblems } from "../../scripts/testing/migration-guard";
+import {
+	migrationChecksumProblems,
+	migrationProblems,
+	sha256Sql,
+} from "../../scripts/testing/migration-guard";
 
 const parent = {
 	name: "0000_tables.sql",
@@ -77,4 +81,53 @@ test("a migration that fails on SQLite is reported and stops the replay", () => 
 	]);
 	assert.deepEqual(problems.length, 1);
 	assert.match(problems[0], /^0001_bad\.sql: fails on SQLite: .*missing/);
+});
+
+test("the expand-only contract rule rejects drops, renames, and un-defaulted NOT NULL additions unless annotated", () => {
+	const dropCol = migrationProblems([
+		parent,
+		{
+			name: "0001_drop_col.sql",
+			sql: "ALTER TABLE `shops` DROP COLUMN `state`;",
+		},
+	]);
+	assert.equal(dropCol.length, 1);
+	assert.match(dropCol[0], /drops column shops\.state/);
+
+	const addNotNull = migrationProblems([
+		parent,
+		{
+			name: "0001_not_null.sql",
+			sql: "ALTER TABLE `shops` ADD COLUMN `code` text NOT NULL;",
+		},
+	]);
+	assert.equal(addNotNull.length, 1);
+	assert.match(
+		addNotNull[0],
+		/adds NOT NULL column shops\.code without a DEFAULT/
+	);
+
+	assert.deepEqual(
+		migrationProblems([
+			parent,
+			{
+				name: "0001_allowed_contract.sql",
+				sql: "-- migration-guard: allow contract (no live readers)\nALTER TABLE `shops` DROP COLUMN `state`;",
+			},
+		]),
+		[]
+	);
+});
+
+test("migrationChecksumProblems flags edited or deleted applied migrations", () => {
+	const recorded = { "0000_tables.sql": sha256Sql(parent.sql) };
+	assert.deepEqual(migrationChecksumProblems([parent], recorded), []);
+	assert.equal(
+		migrationChecksumProblems(
+			[{ name: "0000_tables.sql", sql: `${parent.sql}\n-- edited` }],
+			recorded
+		).length,
+		1
+	);
+	assert.equal(migrationChecksumProblems([], recorded).length, 1);
 });

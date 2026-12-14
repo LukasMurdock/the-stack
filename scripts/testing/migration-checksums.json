@@ -1,0 +1,25 @@
+{
+	"version": 1,
+	"migrations": {
+		"core/0000_left_shape.sql": "23bab52b3983e12d392fd7f8be34e28715ed1f84383bca3a5bb4b72e01e2d5c9",
+		"core/0001_auth-secondary-storage.sql": "bae532d019913786737f1a3dd892bdd1c56e9bc785c845157a5daef9d170b3f8",
+		"core/0002_organizations-and-example.sql": "59a46a06b1354398bf098b98b528bf62a355384f82c8b60a175888f4fab80576",
+		"core/0003_example-projects.sql": "a78707e701121c9231f85bd7eeba81ff8eab99c9a664f8527f4b227c14457ff8",
+		"turret/0000_numerous_blackheart.sql": "861ea089231ca0cb5d0b55a1f2e68cf7559c1bb5e48af74c676ced538ec46576",
+		"turret/0001_worker_version.sql": "ddf9d2cb3a7d388e99c94d85efa29334bec01091d7c6b41c138e5393f70a7aeb",
+		"turret/0003_gigantic_millenium_guard.sql": "16f89219041060999880e41d82a2475831deaa95d489769e648ec82150637f2e",
+		"turret/0003_sturdy_scorpion.sql": "21ad0ff2e4519d0d495b8ab426378a654c232f0103ce878875b3be98ac8dfa63",
+		"turret/0004_confused_metal_master.sql": "70a6acc2ef101ef651db53a5696de4a0efe3068d32767186e1b23bff7bc66652",
+		"turret/0005_grey_war_machine.sql": "0366334877ee02461319939781c2a0ebf41030a1dee29324016a5413138e510a",
+		"turret/0006_magical_dragon_man.sql": "592e68c0dc302b1550a55b680b36d7e6bde9b2229da2a7b6ad467bc609dde681",
+		"turret/0007_known_jamie_braddock.sql": "7158fd085b8cabb630ce1b88fbb210fe86cc44d1ccbfc5c25d9879afbfb968dc",
+		"turret/0008_real_doctor_faustus.sql": "d3ddf1f42948ef3ed3fec866f01522bad097e7dc7c241bb5c74a93cbf023fd8c",
+		"turret/0009_span_breadcrumb_identity.sql": "9c8dc05dfa6468cc4cfd33a46d0d30ac06c0f97ad045b35fb77d8d4d9c5e35b1",
+		"turret/0010_issue_regression.sql": "e97e2cd41002e98bd195f5ddcd2e71fe49415096405bb5f07985271e03c6c01d",
+		"turret/0011_issue_impact.sql": "67c5b33baf6de64184ab11d4fe38fdb1aed2a38ae6b1f19049a739b4b991095b",
+		"turret/0012_issue_feedback.sql": "3b2cc35bf6be1feb40c27709ed0da7165263a6a5e4f43a0a94fb57da7d96d266",
+		"turret/0013_issue_resolution_loop.sql": "c7979b7be4e253b90835f07ada5dcf4693f9d3e974ff2ee17a90a2011cd76d89",
+		"turret/0014_outcome_attempts.sql": "7ccc53f4a5b5c2110e8e45e8e092edca2925b38b0d2a88c81b7bbec0661da4b9",
+		"turret/0015_keep_feedback.sql": "0502dd6aa83ee0e3983c5352fbe7d20ede7ac3f5eef75f2abd6a2dc011b69e7a"
+	}
+}

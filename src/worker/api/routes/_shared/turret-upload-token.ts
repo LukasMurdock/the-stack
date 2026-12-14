@@ -1,4 +1,9 @@
 import { z } from "zod";
+import {
+	constantTimeHexEqual,
+	hmacSha256Hex,
+	parseKeyRing,
+} from "../../../security/signed-intent";
 
 const uploadTokenPayloadSchema = z.object({
 	sid: z.string().min(1),
@@ -10,15 +15,17 @@ type UploadTokenPayload = z.infer<typeof uploadTokenPayloadSchema>;
 
 function base64UrlEncode(bytes: Uint8Array): string {
 	let binary = "";
-	for (const byte of bytes) binary += String.fromCharCode(byte);
+	for (const byte of bytes) {
+		binary += String.fromCharCode(byte);
+	}
 	const b64 = btoa(binary);
-	return b64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+	return b64.replaceAll("+", "-").replaceAll("/", "_").replaceAll(/=+$/g, "");
 }
 
 function base64UrlDecodeToBytes(b64url: string): Uint8Array {
 	const b64 = b64url
-		.replace(/-/g, "+")
-		.replace(/_/g, "/")
+		.replaceAll("-", "+")
+		.replaceAll("_", "/")
 		.padEnd(Math.ceil(b64url.length / 4) * 4, "=");
 	const binary = atob(b64);
 	const bytes = new Uint8Array(binary.length);
@@ -28,59 +35,48 @@ function base64UrlDecodeToBytes(b64url: string): Uint8Array {
 	return bytes;
 }
 
-async function hmacSha256Hex(key: string, data: string): Promise<string> {
-	const keyBytes = new TextEncoder().encode(key);
-	const cryptoKey = await crypto.subtle.importKey(
-		"raw",
-		keyBytes,
-		{ name: "HMAC", hash: "SHA-256" },
-		false,
-		["sign"]
-	);
-	const sig = await crypto.subtle.sign(
-		"HMAC",
-		cryptoKey,
-		new TextEncoder().encode(data)
-	);
-
-	const bytes = new Uint8Array(sig);
-	let hex = "";
-	for (const b of bytes) {
-		hex += b.toString(16).padStart(2, "0");
-	}
-	return hex;
-}
-
-function timingSafeEqual(a: string, b: string): boolean {
-	let diff = a.length ^ b.length;
-	for (let i = 0; i < Math.max(a.length, b.length); i++) {
-		diff |= (a.charCodeAt(i) ?? 0) ^ (b.charCodeAt(i) ?? 0);
-	}
-	return diff === 0;
-}
-
+// Signs with the primary (first) key in a single key or comma-separated ring.
 async function signUploadToken(
-	key: string,
+	keyOrRing: string | ReadonlyArray<string>,
 	payload: UploadTokenPayload
 ): Promise<string> {
+	const [primary] = parseKeyRing(keyOrRing);
+	if (!primary) {
+		throw new Error("Missing Turret signing key.");
+	}
 	const payloadJson = JSON.stringify(payload);
 	const payloadB64 = base64UrlEncode(new TextEncoder().encode(payloadJson));
-	const sigHex = await hmacSha256Hex(key, payloadB64);
+	const sigHex = await hmacSha256Hex(primary, payloadB64);
 	return `${payloadB64}.${sigHex}`;
 }
 
+// Verifies against every key in the ring (newest first) for zero-downtime
+// TURRET_SIGNING_KEY rotation while keeping wire compatibility.
 async function verifyUploadToken(
-	key: string,
+	keyOrRing: string | ReadonlyArray<string>,
 	token: string,
 	nowMs: number
 ): Promise<UploadTokenPayload | null> {
 	const parts = token.split(".");
-	if (parts.length !== 2) return null;
+	if (parts.length !== 2) {
+		return null;
+	}
 	const [payloadB64, sigHex] = parts;
-	if (payloadB64 === undefined || sigHex === undefined) return null;
+	if (!payloadB64 || !sigHex) {
+		return null;
+	}
 
-	const expected = await hmacSha256Hex(key, payloadB64);
-	if (!timingSafeEqual(sigHex, expected)) return null;
+	let matched = false;
+	for (const key of parseKeyRing(keyOrRing)) {
+		const expected = await hmacSha256Hex(key, payloadB64);
+		if (constantTimeHexEqual(expected, sigHex)) {
+			matched = true;
+			break;
+		}
+	}
+	if (!matched) {
+		return null;
+	}
 
 	const payloadJson = new TextDecoder().decode(
 		base64UrlDecodeToBytes(payloadB64)
@@ -93,10 +89,14 @@ async function verifyUploadToken(
 		return null;
 	}
 	const parsed = uploadTokenPayloadSchema.safeParse(payloadUnknown);
-	if (!parsed.success) return null;
+	if (!parsed.success) {
+		return null;
+	}
 	const payload = parsed.data;
 
-	if (nowMs >= payload.exp) return null;
+	if (nowMs >= payload.exp) {
+		return null;
+	}
 
 	return payload;
 }

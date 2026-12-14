@@ -3,6 +3,7 @@ import { z } from "@hono/zod-openapi";
 import type { MiddlewareHandler } from "hono";
 import type { Bindings } from "../../../index";
 import { createAuth } from "../../../auth";
+import { requiredSameOrigin } from "./request-security";
 
 export const adminErrorResponseSchema = z
 	.object({ error: z.string() })
@@ -32,7 +33,11 @@ const requireInternalTurretAdmin: MiddlewareHandler<TurretAdminEnv> = async (
 	c,
 	next
 ) => {
+	c.header("Cache-Control", "no-store");
 	const env = c.env;
+	if (requiredSameOrigin(env.APP_URL, c.req.raw)) {
+		return c.json(forbiddenError, 403);
+	}
 	const auth = createAuth(env, c.executionCtx);
 	const session = await auth.api.getSession({ headers: c.req.raw.headers });
 

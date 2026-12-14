@@ -70,7 +70,7 @@ one step.
 - [KV](https://developers.cloudflare.com/kv/) for low-latency config
 - [Turnstile](https://www.cloudflare.com/application-services/products/turnstile/) for CAPTCHA alternative
 - [Drizzle](https://orm.drizzle.team/) for ORM
-- [Turret](/docs/turret.md) for observability framework
+- [Turret](docs/turret.md) for observability framework
 - [Cloudflare Email Service](https://developers.cloudflare.com/email-service/) for native transactional email
 - [Resend](https://resend.com/) as an optional email transport
 - [React Email](https://react.email/) for email components
