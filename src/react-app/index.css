@@ -4,6 +4,7 @@
    headless browser otherwise falls back to whatever sans-serif the machine
    has, which can be a CJK font with wide Latin spacing. */
 @import "@fontsource-variable/inter";
+@import "../tokens/generated/tokens.css";
 
 @custom-variant dark (&:is(.dark *));
 @custom-variant data-horizontal (&[data-orientation="horizontal"]);
@@ -70,14 +71,14 @@
 
 :root {
 	--radius: 0.625rem;
-	--background: oklch(1 0 0);
-	--foreground: oklch(0.145 0 0);
-	--card: oklch(1 0 0);
-	--card-foreground: oklch(0.145 0 0);
-	--popover: oklch(1 0 0);
-	--popover-foreground: oklch(0.145 0 0);
-	--primary: oklch(0.205 0 0);
-	--primary-foreground: oklch(0.985 0 0);
+	--background: var(--color-light-background);
+	--foreground: var(--color-light-foreground);
+	--card: var(--color-light-background);
+	--card-foreground: var(--color-light-foreground);
+	--popover: var(--color-light-background);
+	--popover-foreground: var(--color-light-foreground);
+	--primary: var(--color-light-primary);
+	--primary-foreground: var(--color-light-primary-foreground);
 	--secondary: oklch(0.97 0 0);
 	--secondary-foreground: oklch(0.205 0 0);
 	--muted: oklch(0.97 0 0);
@@ -101,27 +102,27 @@
 	--sidebar-accent-foreground: oklch(0.205 0 0);
 	--sidebar-border: oklch(0.922 0 0);
 	--sidebar-ring: oklch(0.708 0 0);
-	--tone-neutral: oklch(0.96 0 0);
-	--tone-neutral-foreground: oklch(0.4 0 0);
-	--tone-waiting: oklch(0.96 0.06 85);
-	--tone-waiting-foreground: oklch(0.45 0.11 65);
-	--tone-working: oklch(0.95 0.035 250);
-	--tone-working-foreground: oklch(0.45 0.15 255);
-	--tone-done: oklch(0.95 0.05 155);
-	--tone-done-foreground: oklch(0.42 0.11 155);
-	--tone-stopped: oklch(0.95 0.025 25);
-	--tone-stopped-foreground: oklch(0.5 0.17 25);
+	--tone-neutral: var(--color-light-tone-neutral);
+	--tone-neutral-foreground: var(--color-light-tone-neutral-foreground);
+	--tone-waiting: var(--color-light-tone-waiting);
+	--tone-waiting-foreground: var(--color-light-tone-waiting-foreground);
+	--tone-working: var(--color-light-tone-working);
+	--tone-working-foreground: var(--color-light-tone-working-foreground);
+	--tone-done: var(--color-light-tone-done);
+	--tone-done-foreground: var(--color-light-tone-done-foreground);
+	--tone-stopped: var(--color-light-tone-stopped);
+	--tone-stopped-foreground: var(--color-light-tone-stopped-foreground);
 }
 
 .dark {
-	--background: oklch(0.145 0 0);
-	--foreground: oklch(0.985 0 0);
+	--background: var(--color-dark-background);
+	--foreground: var(--color-dark-foreground);
 	--card: oklch(0.205 0 0);
-	--card-foreground: oklch(0.985 0 0);
+	--card-foreground: var(--color-dark-foreground);
 	--popover: oklch(0.205 0 0);
-	--popover-foreground: oklch(0.985 0 0);
-	--primary: oklch(0.922 0 0);
-	--primary-foreground: oklch(0.205 0 0);
+	--popover-foreground: var(--color-dark-foreground);
+	--primary: var(--color-dark-primary);
+	--primary-foreground: var(--color-dark-primary-foreground);
 	--secondary: oklch(0.269 0 0);
 	--secondary-foreground: oklch(0.985 0 0);
 	--muted: oklch(0.269 0 0);
@@ -145,34 +146,19 @@
 	--sidebar-accent-foreground: oklch(0.985 0 0);
 	--sidebar-border: oklch(1 0 0 / 10%);
 	--sidebar-ring: oklch(0.556 0 0);
-	--tone-neutral: oklch(0.28 0 0);
-	--tone-neutral-foreground: oklch(0.82 0 0);
-	--tone-waiting: oklch(0.32 0.06 75);
-	--tone-waiting-foreground: oklch(0.88 0.12 85);
-	--tone-working: oklch(0.3 0.06 255);
-	--tone-working-foreground: oklch(0.85 0.09 250);
-	--tone-done: oklch(0.3 0.06 155);
-	--tone-done-foreground: oklch(0.86 0.12 155);
-	--tone-stopped: oklch(0.3 0.06 25);
-	--tone-stopped-foreground: oklch(0.85 0.1 25);
+	--tone-neutral: var(--color-dark-tone-neutral);
+	--tone-neutral-foreground: var(--color-dark-tone-neutral-foreground);
+	--tone-waiting: var(--color-dark-tone-waiting);
+	--tone-waiting-foreground: var(--color-dark-tone-waiting-foreground);
+	--tone-working: var(--color-dark-tone-working);
+	--tone-working-foreground: var(--color-dark-tone-working-foreground);
+	--tone-done: var(--color-dark-tone-done);
+	--tone-done-foreground: var(--color-dark-tone-done-foreground);
+	--tone-stopped: var(--color-dark-tone-stopped);
+	--tone-stopped-foreground: var(--color-dark-tone-stopped-foreground);
 }
 
 @layer base {
-	:root {
-		--chart-1: oklch(0.646 0.222 41.116);
-		--chart-2: oklch(0.6 0.118 184.704);
-		--chart-3: oklch(0.398 0.07 227.392);
-		--chart-4: oklch(0.828 0.189 84.429);
-		--chart-5: oklch(0.769 0.188 70.08);
-	}
-
-	.dark {
-		--chart-1: oklch(0.488 0.243 264.376);
-		--chart-2: oklch(0.696 0.17 162.48);
-		--chart-3: oklch(0.769 0.188 70.08);
-		--chart-4: oklch(0.627 0.265 303.9);
-		--chart-5: oklch(0.645 0.246 16.439);
-	}
 	* {
 		@apply border-border outline-ring/50;
 	}

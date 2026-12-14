@@ -10,6 +10,7 @@
 	"ignorePatterns": [
 		"dist/**",
 		"**/routeTree.gen.ts",
+		"src/tokens/generated/**",
 		"worker-configuration.d.ts",
 		".astro/**",
 		".tanstack/**",

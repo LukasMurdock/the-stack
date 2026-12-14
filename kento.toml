@@ -1,0 +1,102 @@
+[project]
+name = "the-stack"
+spec = "2025.10"
+sources = ["src/tokens/tokens.json"]
+
+[targets.typescript]
+plugin = "typescript"
+output = "src/tokens/generated/tokens.ts"
+
+[targets.css]
+plugin = "css"
+output = "src/tokens/generated/tokens.css"
+
+[validation]
+strict = true
+
+[tests]
+no_deprecated_refs = true
+
+[[tests.contrast]]
+name = "Light mode foreground on background meets WCAG AAA"
+foreground = "color.light.foreground"
+background = "color.light.background"
+min_ratio = 7.0
+
+[[tests.contrast]]
+name = "Light mode primary button meets WCAG AAA"
+foreground = "color.light.primary-foreground"
+background = "color.light.primary"
+min_ratio = 7.0
+
+[[tests.contrast]]
+name = "Dark mode foreground on background meets WCAG AAA"
+foreground = "color.dark.foreground"
+background = "color.dark.background"
+min_ratio = 7.0
+
+[[tests.contrast]]
+name = "Dark mode primary button meets WCAG AAA"
+foreground = "color.dark.primary-foreground"
+background = "color.dark.primary"
+min_ratio = 7.0
+
+[[tests.contrast]]
+name = "Light tone neutral meets WCAG AA"
+foreground = "color.light.tone.neutral-foreground"
+background = "color.light.tone.neutral"
+min_ratio = 4.5
+
+[[tests.contrast]]
+name = "Light tone waiting meets WCAG AA"
+foreground = "color.light.tone.waiting-foreground"
+background = "color.light.tone.waiting"
+min_ratio = 4.5
+
+[[tests.contrast]]
+name = "Light tone working meets WCAG AA"
+foreground = "color.light.tone.working-foreground"
+background = "color.light.tone.working"
+min_ratio = 4.5
+
+[[tests.contrast]]
+name = "Light tone done meets WCAG AA"
+foreground = "color.light.tone.done-foreground"
+background = "color.light.tone.done"
+min_ratio = 4.5
+
+[[tests.contrast]]
+name = "Light tone stopped meets WCAG AA"
+foreground = "color.light.tone.stopped-foreground"
+background = "color.light.tone.stopped"
+min_ratio = 4.5
+
+[[tests.contrast]]
+name = "Dark tone neutral meets WCAG AA"
+foreground = "color.dark.tone.neutral-foreground"
+background = "color.dark.tone.neutral"
+min_ratio = 4.5
+
+[[tests.contrast]]
+name = "Dark tone waiting meets WCAG AA"
+foreground = "color.dark.tone.waiting-foreground"
+background = "color.dark.tone.waiting"
+min_ratio = 4.5
+
+[[tests.contrast]]
+name = "Dark tone working meets WCAG AA"
+foreground = "color.dark.tone.working-foreground"
+background = "color.dark.tone.working"
+min_ratio = 4.5
+
+[[tests.contrast]]
+name = "Dark tone done meets WCAG AA"
+foreground = "color.dark.tone.done-foreground"
+background = "color.dark.tone.done"
+min_ratio = 4.5
+
+[[tests.contrast]]
+name = "Dark tone stopped meets WCAG AA"
+foreground = "color.dark.tone.stopped-foreground"
+background = "color.dark.tone.stopped"
+min_ratio = 4.5
